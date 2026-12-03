@@ -45,11 +45,11 @@ export function planRegistration(existing: readonly Word[], drafts: readonly Ent
       items.set(key, item);
     }
     item.entry.sources = union(item.entry.sources, draft.sources);
-    const columns = differingColumns(item.entry, draft);
-    if (columns.length > 0) {
+    // どちらを残すか選んでもらうのは和訳が違う場合だけ。ほかの列だけが違う場合は今の内容を残す
+    if (clean(item.entry.fields.meaning) !== clean(draft.fields.meaning)) {
       const incoming = { category: draft.category, fields: draft.fields, sources: draft.sources };
       const same = conflicts.some((c) => c.key === key && differingColumns(c.incoming, incoming).length === 0);
-      if (!same) conflicts.push({ key, current: item.entry, incoming, columns });
+      if (!same) conflicts.push({ key, current: item.entry, incoming, columns: differingColumns(item.entry, draft) });
     }
   }
   return { items, conflicts };

@@ -43,6 +43,13 @@ describe('重複の扱い', () => {
     expect(run(saved, drafts, [true]).words[0]).toMatchObject({ fields: { meaning: '新しい訳' }, sources: ['1/1', '2/2'] });
   });
 
+  it('和訳が同じなら、ほかの列が違っても選ばせず、今の内容を残して出典を足す', () => {
+    const saved = [word({ category: 'noun', fields: { headword: 'der Blumpf', meaning: 'もの', marker: 'Blumpf' }, sources: ['1/1'] })];
+    const drafts: Entry[] = [{ category: 'noun', fields: { headword: 'der Blumpf', meaning: 'もの', marker: 'Blumpfe' }, sources: ['2/2'] }];
+    expect(planRegistration(saved, drafts).conflicts).toEqual([]);
+    expect(run(saved, drafts).words[0]).toMatchObject({ fields: { marker: 'Blumpf' }, sources: ['1/1', '2/2'] });
+  });
+
   it('元の登録内容は書き換えない', () => {
     const saved = [word(entry('der Blumpf', 'もの', ['1/1']))];
     run(saved, [entry('der Blumpf', 'もの', ['2/2'])]);

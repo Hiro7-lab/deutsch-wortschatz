@@ -1,0 +1,83 @@
+// ドイツ語の読み上げ（ブラウザの SpeechSynthesis を使う）。タップしたときだけ再生する
+import { getPrefs } from './prefs';
+import { button, showMessage } from './ui';
+
+const synth: SpeechSynthesis | undefined = window.speechSynthesis;
+
+export const speechSupported = () => synth !== undefined;
+
+const language = (voice: SpeechSynthesisVoice) => voice.lang.replace('_', '-').toLowerCase();
+
+const allVoices = () => synth?.getVoices() ?? [];
+// 最初のタップまでに声の一覧が届くように、起動時に一度たずねておく
+allVoices();
+
+/** ドイツ語の声。de-DE を先に並べる */
+export function germanVoices(): SpeechSynthesisVoice[] {
+  return allVoices()
+    .filter((v) => /^de(-|$)/.test(language(v)))
+    .sort((a, b) => Number(language(b) === 'de-de') - Number(language(a) === 'de-de') || a.name.localeCompare(b.name));
+}
+
+export const voicesLoaded = () => allVoices().length > 0;
+
+/** 声の一覧は後から読み込まれることがあるので、届いたら知らせる */
+export function watchVoices(onChange: () => void): () => void {
+  if (!synth) return () => {};
+  let count = allVoices().length;
+  const check = () => {
+    if (allVoices().length !== count) {
+      count = allVoices().length;
+      onChange();
+    }
+  };
+  synth.addEventListener?.('voiceschanged', check);
+  // voiceschanged が来ないブラウザもあるので、しばらく確かめる
+  let tries = 0;
+  const timer = window.setInterval(() => {
+    check();
+    if (++tries >= 20) window.clearInterval(timer);
+  }, 250);
+  const stop = () => {
+    window.clearInterval(timer);
+    synth.removeEventListener?.('voiceschanged', check);
+  };
+  return stop;
+}
+
+/** 選んだ声。選んでいなければ、de-DE の標準的な声を選ぶ */
+export function currentVoice(): SpeechSynthesisVoice | null {
+  const voices = germanVoices();
+  const saved = voices.find((v) => v.voiceURI === getPrefs().voice);
+  if (saved) return saved;
+  const german = voices.filter((v) => language(v) === 'de-de');
+  // iPhoneには機械的な響きの声（eloquence など）もあるので、後回しにする
+  const natural = german.filter((v) => !/eloquence|speech\.synthesis/i.test(v.voiceURI));
+  return natural.find((v) => v.name.startsWith('Anna')) ?? natural.find((v) => v.default) ?? natural[0] ?? german[0] ?? voices[0] ?? null;
+}
+
+export const NO_GERMAN_VOICE = 'この端末にドイツ語の声が見つからないため、読み上げません。';
+
+// 再生中に破棄されないように、参照を持っておく
+let speaking: SpeechSynthesisUtterance | null = null;
+
+export function speak(text: string): void {
+  if (!synth) return showMessage('このブラウザは読み上げに対応していません。');
+  if (!voicesLoaded()) return showMessage('声を読み込んでいます。少し待ってから、もう一度タップしてください。');
+  const voice = currentVoice();
+  if (!voice) return showMessage(NO_GERMAN_VOICE);
+  synth.cancel();
+  speaking = new SpeechSynthesisUtterance(text);
+  speaking.voice = voice;
+  speaking.lang = voice.lang.replace('_', '-');
+  speaking.rate = getPrefs().rate;
+  speaking.onerror = (event) => {
+    if (event.error !== 'interrupted' && event.error !== 'canceled') showMessage(`読み上げできませんでした（${event.error}）。`);
+  };
+  synth.speak(speaking);
+}
+
+/** 再生ボタン */
+export function playButton(text: string, label = '▶'): HTMLButtonElement {
+  return button(label, () => speak(text), { class: 'play', 'aria-label': `「${text}」を読み上げる` });
+}

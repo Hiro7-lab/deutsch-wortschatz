@@ -1,0 +1,218 @@
+// 「設定」画面のうち、発音・データの保存・バックアップ
+import { applyRestore, backupFileName, makeBackup, parseBackup, planRestore, type Backup } from './backup';
+import { conflictView } from './conflict-view';
+import { getAllWords, putWords } from './db';
+import { el } from './dom';
+import type { Word } from './model';
+import { requestPersist } from './persist';
+import { BACKUP_DAY_CHOICES, getPrefs, RATE_MAX, RATE_MIN, setPrefs } from './prefs';
+import type { Plan } from './register';
+import { localDate } from './search';
+import { germanVoices, NO_GERMAN_VOICE, speak, speechSupported, voicesLoaded, watchVoices } from './speech';
+import { button, card, errorBox } from './ui';
+
+export function settingsScreen(others: () => Node[]): Node[] {
+  const root = el('div');
+  const render = (done?: string) => {
+    root.replaceChildren(speechSection(), backupSection(root, render, done), storageSection(), ...others());
+  };
+  render();
+  return [root];
+}
+
+/* ---------- 発音 ---------- */
+
+function speechSection(): HTMLElement {
+  const body = el('div');
+  const section = card('発音', body);
+  if (!speechSupported()) {
+    body.append(errorBox('このブラウザは読み上げに対応していません。'));
+    return section;
+  }
+  let waited = false;
+  const draw = () => {
+    const voices = germanVoices();
+    if (voices.length === 0) {
+      body.replaceChildren(
+        !voicesLoaded() && !waited
+          ? el('p', { role: 'status' }, ['声の一覧を読み込んでいます…'])
+          : errorBox(`${NO_GERMAN_VOICE}端末の設定でドイツ語の声を追加してから、アプリを開き直してください。`),
+      );
+      return;
+    }
+    const select = el('select', { 'aria-label': '声' }, [
+      el('option', { value: '' }, ['自動（おすすめ）']),
+      ...voices.map((v) => el('option', { value: v.voiceURI }, [`${v.name}（${v.lang}）`])),
+    ]);
+    const saved = getPrefs().voice;
+    select.value = voices.some((v) => v.voiceURI === saved) ? saved : '';
+    select.addEventListener('change', () => {
+      setPrefs({ voice: select.value });
+      speak('Guten Tag.');
+    });
+
+    const rateText = el('span', {}, [`速さ：${getPrefs().rate.toFixed(1)}倍`]);
+    const rate = el('input', { type: 'range', min: String(RATE_MIN), max: String(RATE_MAX), step: '0.1', 'aria-label': '速さ' });
+    rate.value = String(getPrefs().rate);
+    rate.addEventListener('input', () => {
+      setPrefs({ rate: Number(rate.value) });
+      rateText.textContent = `速さ：${Number(rate.value).toFixed(1)}倍`;
+    });
+
+    body.replaceChildren(
+      el('label', { class: 'field' }, [el('span', {}, ['声（ドイツ語）']), select]),
+      el('label', { class: 'field' }, [rateText, rate]),
+      button('▶ 試しに聞く', () => speak('Guten Tag. Das ist ein Test.')),
+    );
+  };
+  const stop = watchVoices(() => {
+    if (section.isConnected) draw();
+    else stop();
+  });
+  window.setTimeout(() => {
+    waited = true;
+    // 声がある場合は描き直さない（操作中の部品が入れ替わらないように）
+    if (germanVoices().length === 0) draw();
+  }, 5000);
+  draw();
+  return section;
+}
+
+/* ---------- バックアップ ---------- */
+
+function backupSection(root: HTMLElement, render: (done?: string) => void, done?: string): HTMLElement {
+  const last = getPrefs().lastBackupAt;
+  const status = el('p', {}, [`最後の書き出し：${last ? localDate(last) : 'まだありません'}`]);
+  const message = el('div');
+  if (done) message.append(el('p', { role: 'status', class: 'success' }, [done]));
+  const fail = (text: string) => message.replaceChildren(errorBox(text));
+
+  // 共有画面はタップした直後でないと開けないので、単語は先に読み込んでおく
+  let words: Word[] | null = null;
+  const exportButton = button('バックアップを書き出す', () => words && exportBackup(words, render, fail), { class: 'primary' });
+  exportButton.disabled = true;
+  void getAllWords()
+    .then((all) => {
+      words = all;
+      exportButton.disabled = all.length === 0;
+      exportButton.textContent = `バックアップを書き出す（${all.length}件）`;
+    })
+    .catch((error) => {
+      console.error(error);
+      fail('データを読み込めませんでした。');
+    });
+
+  const input = el('input', { type: 'file', accept: 'application/json,.json', hidden: '' });
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) void importBackup(file, root, render).catch((error) => {
+      console.error(error);
+      fail(`読み込めませんでした（${(error as Error).message}）。`);
+    });
+  });
+
+  const days = el(
+    'select',
+    { 'aria-label': 'バックアップのお知らせ' },
+    BACKUP_DAY_CHOICES.map((d) => el('option', { value: String(d) }, [d === 0 ? '知らせない' : `${d}日間なければ知らせる`])),
+  );
+  days.value = String(getPrefs().backupDays);
+  days.addEventListener('change', () => setPrefs({ backupDays: Number(days.value) }));
+
+  return card(
+    'バックアップ',
+    status,
+    el('p', { class: 'muted' }, ['単語と設定を1つのファイル（JSON形式）にします。APIキーは含めません。']),
+    exportButton,
+    el('div', { class: 'actions' }, [button('バックアップを読み込む', () => input.click())]),
+    input,
+    el('p', { class: 'muted' }, ['読み込んでも今の単語は消えません。ファイルにある単語を追加します。']),
+    message,
+    el('label', { class: 'field' }, [el('span', {}, ['お知らせ（単語帳の画面に出ます）']), days]),
+  );
+}
+
+function exportBackup(words: Word[], render: (done?: string) => void, fail: (text: string) => void): void {
+  const now = new Date();
+  const text = JSON.stringify(makeBackup(words, getPrefs(), now.toISOString()), null, 1);
+  const file = new File([text], backupFileName(now), { type: 'application/json' });
+  const finish = (how: string) => {
+    setPrefs({ lastBackupAt: now.toISOString() });
+    render(`${words.length}件を書き出しました。${how}`);
+  };
+  const download = () => {
+    const url = URL.createObjectURL(file);
+    el('a', { href: url, download: file.name }).click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    finish(`ダウンロードしたファイル：${file.name}`);
+  };
+  // iPhoneでは共有画面から「ファイルに保存」する
+  if (navigator.canShare?.({ files: [file] })) {
+    navigator.share({ files: [file] }).then(
+      () => finish(`ファイル名：${file.name}`),
+      (error: Error) => {
+        if (error.name === 'AbortError') fail('書き出しを中止しました。');
+        else {
+          console.error(error);
+          download();
+        }
+      },
+    );
+  } else download();
+}
+
+async function importBackup(file: File, root: HTMLElement, render: (done?: string) => void): Promise<void> {
+  const parsed = parseBackup(await file.text());
+  if (!parsed.ok) throw new Error(parsed.reason);
+  const { backup } = parsed;
+  const question = `${localDate(backup.exportedAt)} のバックアップ（${backup.words.length}件）を読み込みます。今の単語は消さずに追加します。よろしいですか？`;
+  if (!confirm(question)) return;
+  const existing = await getAllWords();
+  const plan = planRestore(existing, backup);
+  if (plan.conflicts.length === 0) return restore(existing, backup, plan, [], render);
+  root.replaceChildren(
+    conflictView(
+      plan.conflicts,
+      (choices) =>
+        void restore(existing, backup, plan, choices, render).catch((error) => {
+          console.error(error);
+          alert(`保存できませんでした（${(error as Error).message}）。`);
+        }),
+      '読み込みをやめる',
+      () => render(),
+    ),
+  );
+  window.scrollTo(0, 0);
+}
+
+async function restore(
+  existing: Word[],
+  backup: Backup,
+  plan: Plan,
+  choices: boolean[],
+  render: (done?: string) => void,
+): Promise<void> {
+  const result = applyRestore(existing, backup, plan, choices, new Date().toISOString(), () => crypto.randomUUID());
+  await putWords(result.words);
+  setPrefs({ ...backup.settings, ...(existing.length === 0 ? { lastBackupAt: backup.exportedAt } : {}) });
+  render(`読み込みました。追加 ${result.added}件、更新 ${result.updated}件、変更なし ${result.unchanged}件。`);
+}
+
+/* ---------- データの保存 ---------- */
+
+function storageSection(): HTMLElement {
+  const state = el('dd', { role: 'status' }, ['確認中…']);
+  void requestPersist().then((result) => {
+    state.textContent = {
+      granted: '許可されました',
+      denied: '許可されませんでした',
+      unsupported: 'このブラウザは対応していません',
+    }[result];
+  });
+  return card(
+    'データの保存',
+    el('dl', {}, [el('dt', {}, ['データを自動で消さない設定（ブラウザへの依頼の結果）']), state]),
+    el('p', { class: 'muted' }, ['単語はこの端末の中に保存します。許可されても消えない保証はないので、ときどきバックアップしてください。']),
+  );
+}

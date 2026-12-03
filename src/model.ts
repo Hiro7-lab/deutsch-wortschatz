@@ -65,4 +65,6 @@ export type Word = Entry & {
   id: string;
   addedAt: string;
   updatedAt: string;
+  /** 苦手。テストで間違えると付く */
+  weak?: boolean;
 };

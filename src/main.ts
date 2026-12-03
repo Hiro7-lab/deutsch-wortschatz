@@ -3,6 +3,8 @@ import { initInstall, installSection } from './install';
 import { initUpdates, offlineStatusText } from './pwa';
 import { el } from './dom';
 import { importScreen } from './import-screen';
+import { requestPersist } from './persist';
+import { settingsScreen } from './settings-screen';
 import { wordsScreen } from './words-screen';
 
 type Screen = {
@@ -10,7 +12,8 @@ type Screen = {
   label: string;
   icon: string;
   title: string;
-  render: () => Node[];
+  /** args は「#/words/id/…」の画面名より後ろの部分 */
+  render: (args: string[]) => Node[];
 };
 
 const comingSoon = (stage: number, text: string) => () => [
@@ -43,7 +46,7 @@ const screens: Screen[] = [
     label: '設定',
     icon: '⚙️',
     title: '設定',
-    render: () => [installSection(), appInfoSection()],
+    render: () => settingsScreen(() => [installSection(), appInfoSection()]),
   },
 ];
 
@@ -65,15 +68,15 @@ const titleEl = document.getElementById('title')!;
 const tabsEl = document.getElementById('tabs')!;
 const netEl = document.getElementById('net')!;
 
-function currentScreen(): Screen {
-  const id = location.hash.replace(/^#\/?/, '');
-  return screens.find((s) => s.id === id) ?? screens[0];
+function currentRoute(): { screen: Screen; args: string[] } {
+  const [id, ...args] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  return { screen: screens.find((s) => s.id === id) ?? screens[0], args };
 }
 
 function render(): void {
-  const active = currentScreen();
+  const { screen: active, args } = currentRoute();
   titleEl.textContent = active.title;
-  screenEl.replaceChildren(...active.render());
+  screenEl.replaceChildren(...active.render(args));
   tabsEl.replaceChildren(
     ...screens.map((s) =>
       el(
@@ -93,10 +96,14 @@ function updateNetworkBadge(): void {
   netEl.hidden = navigator.onLine;
 }
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => {
+  render();
+  window.scrollTo(0, 0);
+});
 window.addEventListener('online', updateNetworkBadge);
 window.addEventListener('offline', updateNetworkBadge);
 
+void requestPersist();
 initInstall(render);
 initUpdates();
 updateNetworkBadge();

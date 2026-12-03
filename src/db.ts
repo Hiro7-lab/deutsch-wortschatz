@@ -45,6 +45,13 @@ export async function getAllWords(): Promise<Word[]> {
   return request.result as Word[];
 }
 
+export async function deleteWord(id: string): Promise<void> {
+  const db = await open();
+  const transaction = db.transaction(STORE, 'readwrite');
+  transaction.objectStore(STORE).delete(id);
+  await finished(transaction);
+}
+
 /** まとめて保存する。途中で失敗した場合は、どれも保存されない */
 export async function putWords(words: readonly Word[]): Promise<void> {
   if (words.length === 0) return;

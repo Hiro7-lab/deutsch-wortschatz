@@ -1,10 +1,12 @@
 // 「取り込み」画面：PDFを選ぶ → 確認して直す → 重複を選ぶ → 登録する
+import { conflictView } from './conflict-view';
 import { getAllWords, putWords } from './db';
 import { el } from './dom';
 import { CATEGORIES, CATEGORY_LABEL, COLUMNS, type Category, type Entry, type FieldKey } from './model';
 import { splitSources } from './pdf/join';
 import { checkEntry, normalizeText, parsePages, type CategorySummary, type DraftEntry } from './pdf/parse';
 import { applyPlan, planRegistration, type Plan } from './register';
+import { button, card, errorBox } from './ui';
 
 type Row = DraftEntry & { id: number; excluded: boolean };
 
@@ -21,16 +23,16 @@ type State =
   | { step: 'select'; error?: string; done?: string }
   | { step: 'loading'; message: string }
   | { step: 'review'; review: Review; error?: string }
-  | { step: 'conflicts'; review: Review; plan: Plan; choices: (boolean | null)[]; error?: string }
+  | { step: 'conflicts'; review: Review; plan: Plan }
   | { step: 'saving' };
 
 let state: State = { step: 'select' };
 const root = el('div');
 
-function setState(next: State, toTop = true): void {
+function setState(next: State): void {
   state = next;
   draw();
-  if (toTop && root.isConnected) window.scrollTo(0, 0);
+  if (root.isConnected) window.scrollTo(0, 0);
 }
 
 export function importScreen(): Node[] {
@@ -49,26 +51,23 @@ function draw(): void {
     case 'review':
       root.replaceChildren(...reviewView(state.review, state.error));
       break;
-    case 'conflicts':
-      root.replaceChildren(...conflictView(state));
+    case 'conflicts': {
+      const { review, plan } = state;
+      root.replaceChildren(
+        conflictView(
+          plan.conflicts,
+          (choices) => void save(review, plan, choices),
+          '確認画面に戻る',
+          () => setState({ step: 'review', review }),
+        ),
+      );
       break;
+    }
     case 'saving':
       root.replaceChildren(card('登録中', el('p', { role: 'status' }, ['保存しています…'])));
       break;
   }
 }
-
-function card(title: string, ...children: Node[]): HTMLElement {
-  return el('section', { class: 'card' }, [el('h2', {}, [title]), ...children]);
-}
-
-function button(label: string, onClick: () => void, attrs: Record<string, string> = {}): HTMLButtonElement {
-  const node = el('button', { type: 'button', ...attrs }, [label]);
-  node.addEventListener('click', onClick);
-  return node;
-}
-
-const errorBox = (text: string) => el('p', { class: 'error', role: 'alert' }, [text]);
 
 function selectView({ error, done }: Extract<State, { step: 'select' }>): Node[] {
   const input = el('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: '' });
@@ -299,7 +298,7 @@ async function startRegistration(review: Review): Promise<void> {
   try {
     const plan = planRegistration(await getAllWords(), entries);
     if (plan.conflicts.length > 0) {
-      setState({ step: 'conflicts', review, plan, choices: plan.conflicts.map(() => null) });
+      setState({ step: 'conflicts', review, plan });
     } else await save(review, plan, []);
   } catch (error) {
     console.error(error);
@@ -320,48 +319,4 @@ async function save(review: Review, plan: Plan, choices: boolean[]): Promise<voi
     console.error(error);
     setState({ step: 'review', review, error: `保存できませんでした（${(error as Error).message}）。` });
   }
-}
-
-function conflictView(current: Extract<State, { step: 'conflicts' }>): Node[] {
-  const { review, plan, choices, error } = current;
-  const intro = card(
-    `内容が違う単語：${plan.conflicts.length}件`,
-    el('p', {}, ['同じ区分・原形（見出し語）で内容が違います。どちらを残すか選んでください。出典はどちらを選んでもまとめます。']),
-    el('div', { class: 'actions' }, [
-      button('すべて「今の内容」にする', () => setState({ ...current, choices: choices.map(() => false) }, false)),
-      button('すべて「新しい内容」にする', () => setState({ ...current, choices: choices.map(() => true) }, false)),
-    ]),
-  );
-  if (error) intro.append(errorBox(error));
-
-  const cards = plan.conflicts.map((conflict, i) => {
-    const option = (useNew: boolean, label: string, entry: Entry) => {
-      const radio = el('input', { type: 'radio', name: `conflict-${i}` });
-      radio.checked = choices[i] === useNew;
-      radio.addEventListener('change', () => {
-        choices[i] = useNew;
-      });
-      const lines = COLUMNS[entry.category]
-        .filter((c) => conflict.columns.includes(c.name))
-        .map((c) => el('span', { class: 'value' }, [`${c.name}：${entry.fields[c.key as FieldKey] || '（空欄）'}`]));
-      return el('label', { class: 'choice' }, [radio, el('span', {}, [el('strong', {}, [label]), ...lines])]);
-    };
-    return card(
-      `${CATEGORY_LABEL[conflict.current.category]}：${conflict.current.fields.headword}`,
-      option(false, '今の内容を残す', conflict.current),
-      option(true, '新しい内容にする', conflict.incoming),
-    );
-  });
-
-  const register = button(
-    '選んだ内容で登録する',
-    () => {
-      const rest = choices.filter((c) => c === null).length;
-      if (rest > 0) setState({ ...current, error: `まだ選んでいない単語が${rest}件あります。` });
-      else void save(review, plan, choices as boolean[]);
-    },
-    { class: 'primary' },
-  );
-  const back = button('確認画面に戻る', () => setState({ step: 'review', review }));
-  return [intro, ...cards, el('div', { class: 'actions' }, [register, back])];
 }
