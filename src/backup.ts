@@ -1,4 +1,5 @@
 // 全データの書き出し・読み込み（画面や保存先には依存しない）
+import { copyCloze, isCloze, type Cloze } from './cloze';
 import { CATEGORIES, COLUMNS, type Category, type FieldKey, type Fields, type Word } from './model';
 import { cleanPrefs, type Prefs } from './prefs';
 import { applyPlan, entryKey, planRegistration, type Plan, type RegistrationResult } from './register';
@@ -11,16 +12,19 @@ export type Backup = {
   format: number;
   exportedAt: string;
   words: Word[];
+  /** 長文の穴埋め問題（この欄がない古いファイルは、0件として読む） */
+  clozes: Cloze[];
   settings: Partial<Pick<Prefs, 'voice' | 'rate' | 'backupDays'>>;
 };
 
-/** 書き出す中身。ここに挙げたものだけを入れる（APIキーは入れない） */
-export function makeBackup(words: readonly Word[], prefs: Prefs, now: string): Backup {
+/** 書き出す中身。ここに挙げたものだけを入れる */
+export function makeBackup(words: readonly Word[], prefs: Prefs, now: string, clozes: readonly Cloze[] = []): Backup {
   return {
     app: APP,
     format: FORMAT,
     exportedAt: now,
     words: words.map(copyWord),
+    clozes: clozes.map(copyCloze),
     settings: { voice: prefs.voice, rate: prefs.rate, backupDays: prefs.backupDays },
   };
 }
@@ -77,6 +81,8 @@ export function parseBackup(text: string): ParsedBackup {
   if (!isDate(data.exportedAt) || !Array.isArray(data.words)) return { ok: false, reason: 'ファイルの内容が壊れています。' };
   const broken = data.words.findIndex((w) => !isWord(w));
   if (broken >= 0) return { ok: false, reason: `ファイルの${broken + 1}件目の単語が壊れています。` };
+  const clozes = data.clozes ?? [];
+  if (!Array.isArray(clozes) || !clozes.every(isCloze)) return { ok: false, reason: 'ファイルの長文問題が壊れています。' };
   const { voice, rate, backupDays } = cleanPrefs(data.settings);
   return {
     ok: true,
@@ -85,6 +91,7 @@ export function parseBackup(text: string): ParsedBackup {
       format: FORMAT,
       exportedAt: data.exportedAt as string,
       words: (data.words as Word[]).map(copyWord),
+      clozes: clozes.map(copyCloze),
       settings: JSON.parse(JSON.stringify({ voice, rate, backupDays })),
     },
   };
@@ -92,6 +99,12 @@ export function parseBackup(text: string): ParsedBackup {
 
 /** 読み込みは追加方式。今あるデータは消さない */
 export const planRestore = (existing: readonly Word[], backup: Backup): Plan => planRegistration(existing, backup.words);
+
+/** この端末にない長文問題。同じIDの問題は、今の内容を残す */
+export function newClozes(existing: readonly Cloze[], backup: Backup): Cloze[] {
+  const ids = new Set(existing.map((c) => c.id));
+  return backup.clozes.filter((c) => !ids.has(c.id));
+}
 
 export function applyRestore(
   existing: readonly Word[],

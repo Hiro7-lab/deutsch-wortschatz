@@ -59,23 +59,31 @@ export function currentVoice(): SpeechSynthesisVoice | null {
 export const NO_GERMAN_VOICE = 'この端末にドイツ語の声が見つからないため、読み上げません。';
 
 // 再生中に破棄されないように、参照を持っておく
-let speaking: SpeechSynthesisUtterance | null = null;
+let speaking: SpeechSynthesisUtterance[] = [];
 
-export function speak(text: string): void {
+/** 順に読み上げる。長い文章は、文ごとに分けて渡す */
+export function speakAll(texts: readonly string[]): void {
   if (!synth) return showMessage('このブラウザは読み上げに対応していません。');
   if (!voicesLoaded()) return showMessage('声を読み込んでいます。少し待ってから、もう一度タップしてください。');
   const voice = currentVoice();
   if (!voice) return showMessage(NO_GERMAN_VOICE);
   synth.cancel();
-  speaking = new SpeechSynthesisUtterance(text);
-  speaking.voice = voice;
-  speaking.lang = voice.lang.replace('_', '-');
-  speaking.rate = getPrefs().rate;
-  speaking.onerror = (event) => {
-    if (event.error !== 'interrupted' && event.error !== 'canceled') showMessage(`読み上げできませんでした（${event.error}）。`);
-  };
-  synth.speak(speaking);
+  speaking = texts.map((text) => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.voice = voice;
+    utterance.lang = voice.lang.replace('_', '-');
+    utterance.rate = getPrefs().rate;
+    utterance.onerror = (event) => {
+      if (event.error !== 'interrupted' && event.error !== 'canceled') showMessage(`読み上げできませんでした（${event.error}）。`);
+    };
+    return utterance;
+  });
+  for (const utterance of speaking) synth.speak(utterance);
 }
+
+export const speak = (text: string) => speakAll([text]);
+
+export const stopSpeech = () => synth?.cancel();
 
 /** 再生ボタン */
 export function playButton(text: string, label = '▶'): HTMLButtonElement {

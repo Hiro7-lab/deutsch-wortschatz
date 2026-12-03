@@ -1,10 +1,12 @@
 import './style.css';
+import { clozeScreen } from './cloze-screen';
 import { initInstall, installSection } from './install';
 import { initUpdates, offlineStatusText } from './pwa';
 import { el } from './dom';
 import { importScreen } from './import-screen';
 import { requestPersist } from './persist';
 import { settingsScreen } from './settings-screen';
+import { stopSpeech } from './speech';
 import { testScreen } from './test-screen';
 import { wordsScreen } from './words-screen';
 
@@ -16,14 +18,6 @@ type Screen = {
   /** args は「#/words/id/…」の画面名より後ろの部分 */
   render: (args: string[]) => Node[];
 };
-
-const comingSoon = (stage: number, text: string) => () => [
-  el('section', { class: 'card' }, [
-    el('h2', {}, ['準備中']),
-    el('p', {}, [text]),
-    el('p', { class: 'muted' }, [`開発の段階${stage}で追加します。`]),
-  ]),
-];
 
 const screens: Screen[] = [
   { id: 'words', label: '単語帳', icon: '📒', title: '単語帳', render: wordsScreen },
@@ -40,7 +34,7 @@ const screens: Screen[] = [
     label: '長文',
     icon: '📝',
     title: '長文の穴埋め',
-    render: comingSoon(5, '選んだ単語を使った長文の穴埋め問題です。'),
+    render: clozeScreen,
   },
   {
     id: 'settings',
@@ -98,6 +92,7 @@ function updateNetworkBadge(): void {
 }
 
 window.addEventListener('hashchange', () => {
+  stopSpeech();
   render();
   window.scrollTo(0, 0);
 });

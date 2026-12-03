@@ -585,6 +585,147 @@ input[type='text'] {
   padding: 0 10px;
 }
 
+/* ---------- 長文の穴埋め ---------- */
+
+a.button.primary-link {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.pick input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.pick > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.pick-bar {
+  border-top: 1px solid var(--line);
+}
+
+.selected {
+  overflow: hidden;
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice-text {
+  padding: 10px 12px;
+  border: 2px solid var(--warn);
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+
+.prompt summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+}
+
+.prompt textarea {
+  font-size: 0.85rem;
+}
+
+.card .line {
+  font-size: 1.1rem;
+  line-height: 2.4;
+  overflow-wrap: anywhere;
+}
+
+.line button.gap {
+  min-width: 72px;
+  min-height: 40px;
+  margin: 0 2px;
+  padding: 0 8px;
+  border: 2px dashed var(--active);
+  line-height: 1.4;
+}
+
+.line button.gap[aria-pressed='true'] {
+  border-style: solid;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.bank {
+  border-top: 1px solid var(--line);
+}
+
+.bank .chips {
+  gap: 4px;
+  margin: 0;
+}
+
+.bank .chip {
+  min-height: 40px;
+  padding: 0 10px;
+}
+
+.gap-box {
+  white-space: nowrap;
+}
+
+.gap-number {
+  margin: 0 2px;
+  color: var(--muted);
+}
+
+.line input[type='text'].gap {
+  max-width: calc(100vw - 100px);
+  min-height: 44px;
+  margin-right: 2px;
+  padding: 4px 8px;
+  border-color: var(--active);
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+
+.card .letters {
+  margin: 0 0 8px;
+}
+
+.filled {
+  padding: 2px 0;
+  border-bottom: 3px solid var(--ok);
+  font-weight: 700;
+}
+
+.filled.wrong {
+  border-color: var(--danger);
+}
+
+.pair.read-all {
+  grid-template-columns: 2fr 1fr;
+}
+
+.translation {
+  white-space: pre-line;
+}
+
 /* 縦向き専用：スマホを横にしたときは案内だけを出す */
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   .rotate {

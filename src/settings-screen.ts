@@ -1,7 +1,8 @@
 // 「設定」画面のうち、発音・データの保存・バックアップ
-import { applyRestore, backupFileName, makeBackup, parseBackup, planRestore, type Backup } from './backup';
+import { applyRestore, backupFileName, makeBackup, newClozes, parseBackup, planRestore, type Backup } from './backup';
+import type { Cloze } from './cloze';
 import { conflictView } from './conflict-view';
-import { getAllWords, putWords } from './db';
+import { getAllClozes, getAllWords, putClozes, putWords } from './db';
 import { el } from './dom';
 import type { Word } from './model';
 import { requestPersist } from './persist';
@@ -87,15 +88,15 @@ function backupSection(root: HTMLElement, render: (done?: string) => void, done?
   if (done) message.append(el('p', { role: 'status', class: 'success' }, [done]));
   const fail = (text: string) => message.replaceChildren(errorBox(text));
 
-  // 共有画面はタップした直後でないと開けないので、単語は先に読み込んでおく
-  let words: Word[] | null = null;
-  const exportButton = button('バックアップを書き出す', () => words && exportBackup(words, render, fail), { class: 'primary' });
+  // 共有画面はタップした直後でないと開けないので、データは先に読み込んでおく
+  let data: Data | null = null;
+  const exportButton = button('バックアップを書き出す', () => data && exportBackup(data, render, fail), { class: 'primary' });
   exportButton.disabled = true;
-  void getAllWords()
-    .then((all) => {
-      words = all;
-      exportButton.disabled = all.length === 0;
-      exportButton.textContent = `バックアップを書き出す（${all.length}件）`;
+  void Promise.all([getAllWords(), getAllClozes()])
+    .then(([words, clozes]) => {
+      data = { words, clozes };
+      exportButton.disabled = words.length + clozes.length === 0;
+      exportButton.textContent = `バックアップを書き出す（${countText(words.length, clozes.length)}）`;
     })
     .catch((error) => {
       console.error(error);
@@ -123,23 +124,27 @@ function backupSection(root: HTMLElement, render: (done?: string) => void, done?
   return card(
     'バックアップ',
     status,
-    el('p', { class: 'muted' }, ['単語と設定を1つのファイル（JSON形式）にします。APIキーは含めません。']),
+    el('p', { class: 'muted' }, ['単語、長文の問題、設定を1つのファイル（JSON形式）にします。']),
     exportButton,
     el('div', { class: 'actions' }, [button('バックアップを読み込む', () => input.click())]),
     input,
-    el('p', { class: 'muted' }, ['読み込んでも今の単語は消えません。ファイルにある単語を追加します。']),
+    el('p', { class: 'muted' }, ['読み込んでも今のデータは消えません。ファイルにある単語と問題を追加します。']),
     message,
     el('label', { class: 'field' }, [el('span', {}, ['お知らせ（単語帳の画面に出ます）']), days]),
   );
 }
 
-function exportBackup(words: Word[], render: (done?: string) => void, fail: (text: string) => void): void {
+type Data = { words: Word[]; clozes: Cloze[] };
+
+const countText = (words: number, clozes: number) => (clozes === 0 ? `${words}件` : `単語${words}件・長文${clozes}件`);
+
+function exportBackup({ words, clozes }: Data, render: (done?: string) => void, fail: (text: string) => void): void {
   const now = new Date();
-  const text = JSON.stringify(makeBackup(words, getPrefs(), now.toISOString()), null, 1);
+  const text = JSON.stringify(makeBackup(words, getPrefs(), now.toISOString(), clozes), null, 1);
   const file = new File([text], backupFileName(now), { type: 'application/json' });
   const finish = (how: string) => {
     setPrefs({ lastBackupAt: now.toISOString() });
-    render(`${words.length}件を書き出しました。${how}`);
+    render(`${countText(words.length, clozes.length)}を書き出しました。${how}`);
   };
   const download = () => {
     const url = URL.createObjectURL(file);
@@ -166,7 +171,7 @@ async function importBackup(file: File, root: HTMLElement, render: (done?: strin
   const parsed = parseBackup(await file.text());
   if (!parsed.ok) throw new Error(parsed.reason);
   const { backup } = parsed;
-  const question = `${localDate(backup.exportedAt)} のバックアップ（${backup.words.length}件）を読み込みます。今の単語は消さずに追加します。よろしいですか？`;
+  const question = `${localDate(backup.exportedAt)} のバックアップ（${countText(backup.words.length, backup.clozes.length)}）を読み込みます。今のデータは消さずに追加します。よろしいですか？`;
   if (!confirm(question)) return;
   const existing = await getAllWords();
   const plan = planRestore(existing, backup);
@@ -195,8 +200,11 @@ async function restore(
 ): Promise<void> {
   const result = applyRestore(existing, backup, plan, choices, new Date().toISOString(), () => crypto.randomUUID());
   await putWords(result.words);
+  const clozes = newClozes(await getAllClozes(), backup);
+  await putClozes(clozes);
   setPrefs({ ...backup.settings, ...(existing.length === 0 ? { lastBackupAt: backup.exportedAt } : {}) });
-  render(`読み込みました。追加 ${result.added}件、更新 ${result.updated}件、変更なし ${result.unchanged}件。`);
+  const added = backup.clozes.length > 0 ? `長文の問題は ${clozes.length}件を追加しました。` : '';
+  render(`読み込みました。追加 ${result.added}件、更新 ${result.updated}件、変更なし ${result.unchanged}件。${added}`);
 }
 
 /* ---------- データの保存 ---------- */
