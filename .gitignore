@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dev-dist/
+
+# 公開リポジトリに入れてはいけないもの：PDF、単語データ、APIキー
+*.pdf
+*.PDF
+wortschatz-backup*.json
+data/
+local/
+.env
+.env.*
+*.key
