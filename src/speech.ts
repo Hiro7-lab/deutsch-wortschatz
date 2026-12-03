@@ -59,29 +59,39 @@ export function currentVoice(): SpeechSynthesisVoice | null {
 export const NO_GERMAN_VOICE = 'この端末にドイツ語の声が見つからないため、読み上げません。';
 
 // 再生中に破棄されないように、参照を持っておく
-let speaking: SpeechSynthesisUtterance[] = [];
+let speaking: SpeechSynthesisUtterance | null = null;
 
-/** 順に読み上げる。長い文章は、文ごとに分けて渡す */
-export function speakAll(texts: readonly string[]): void {
+const NOT_STARTED = '読み上げが始まりません。アプリを完全に閉じて開き直してから、もう一度試してください。';
+
+/**
+ * 読み上げる。長い文章も1回で渡す（文ごとに分けて続けて渡すと、iPhoneで声が出なかった）。
+ * onStatus には、画面に出す再生の状況を渡す（終わったら空文字）
+ */
+export function speak(text: string, onStatus: (status: string) => void = () => {}): void {
   if (!synth) return showMessage('このブラウザは読み上げに対応していません。');
   if (!voicesLoaded()) return showMessage('声を読み込んでいます。少し待ってから、もう一度タップしてください。');
   const voice = currentVoice();
   if (!voice) return showMessage(NO_GERMAN_VOICE);
   synth.cancel();
-  speaking = texts.map((text) => {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.voice = voice;
-    utterance.lang = voice.lang.replace('_', '-');
-    utterance.rate = getPrefs().rate;
-    utterance.onerror = (event) => {
-      if (event.error !== 'interrupted' && event.error !== 'canceled') showMessage(`読み上げできませんでした（${event.error}）。`);
-    };
-    return utterance;
-  });
-  for (const utterance of speaking) synth.speak(utterance);
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.voice = voice;
+  utterance.lang = voice.lang.replace('_', '-');
+  utterance.rate = getPrefs().rate;
+  // エラーも出ずに声が出ない場合に、気付けるようにする
+  const timer = window.setTimeout(() => onStatus(NOT_STARTED), 5000);
+  const report = (status: string) => {
+    window.clearTimeout(timer);
+    onStatus(status);
+  };
+  utterance.onstart = () => report('読み上げ中…');
+  utterance.onend = () => report('');
+  utterance.onerror = (event) => {
+    report('');
+    if (event.error !== 'interrupted' && event.error !== 'canceled') showMessage(`読み上げできませんでした（${event.error}）。`);
+  };
+  speaking = utterance;
+  synth.speak(speaking);
 }
-
-export const speak = (text: string) => speakAll([text]);
 
 export const stopSpeech = () => synth?.cancel();
 

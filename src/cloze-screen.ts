@@ -30,7 +30,7 @@ import { filterControls } from './filter-controls';
 import { CATEGORY_LABEL, type Word } from './model';
 import { applyAnswer, canAsk, pickQuestions, STREAK_TO_CLEAR } from './quiz';
 import { emptyFilter, filterWords, localDate } from './search';
-import { playButton, speakAll, stopSpeech } from './speech';
+import { playButton, speak, stopSpeech } from './speech';
 import { headwordSpeech } from './speech-text';
 import { button, card, errorBox, showMessage } from './ui';
 import { weakButton } from './weak-button';
@@ -620,12 +620,14 @@ function showGraded(root: HTMLElement, cloze: Cloze, words: Word[], graded: Grad
       `${blankNumber(index)}${grades[index].correct ? '○' : '×'} ${blanks[index].form}`,
     ]),
   );
+  const playing = el('p', { class: 'muted', role: 'status' });
+  const fullText = sentences(cloze.parts).map(lineText).join('\n');
   const speech = el('div', { class: 'pair read-all' }, [
-    button('▶ 全文を読み上げる', () => speakAll(sentences(cloze.parts).map(lineText))),
+    button('▶ 全文を読み上げる', () => speak(fullText, (status) => (playing.textContent = status))),
     button('■ 停止', () => stopSpeech()),
   ]);
   text.node.prepend(el('h2', {}, ['本文（正解を入れた形）']));
-  text.node.append(speech);
+  text.node.append(speech, playing);
 
   const cards = wordResults(blanks, grades, cloze.targets).map(({ target, indexes, correct }) => {
     const word = findWord(target, words);
