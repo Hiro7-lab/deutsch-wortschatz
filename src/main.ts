@@ -2,6 +2,8 @@ import './style.css';
 import { initInstall, installSection } from './install';
 import { initUpdates, offlineStatusText } from './pwa';
 import { el } from './dom';
+import { importScreen } from './import-screen';
+import { wordsScreen } from './words-screen';
 
 type Screen = {
   id: string;
@@ -20,20 +22,8 @@ const comingSoon = (stage: number, text: string) => () => [
 ];
 
 const screens: Screen[] = [
-  {
-    id: 'words',
-    label: '単語帳',
-    icon: '📒',
-    title: '単語帳',
-    render: comingSoon(3, '登録した単語の一覧・検索・発音をここに表示します。'),
-  },
-  {
-    id: 'import',
-    label: '取り込み',
-    icon: '📥',
-    title: 'PDF取り込み',
-    render: comingSoon(2, 'PDFから単語を取り込み、確認してから登録します。'),
-  },
+  { id: 'words', label: '単語帳', icon: '📒', title: '単語帳', render: wordsScreen },
+  { id: 'import', label: '取り込み', icon: '📥', title: 'PDF取り込み', render: importScreen },
   {
     id: 'test',
     label: 'テスト',

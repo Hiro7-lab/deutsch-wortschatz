@@ -7,6 +7,8 @@
   --accent: #1f3a5f;
   --accent-text: #ffffff;
   --active: #1f5fa8;
+  --danger: #b3261e;
+  --warn: #b26a00;
   --tabs-height: 64px;
   color-scheme: light dark;
 }
@@ -19,6 +21,8 @@
     --muted: #a2a9b3;
     --line: #2e333a;
     --active: #8cc0ff;
+    --danger: #ff8a80;
+    --warn: #ffbf47;
   }
 }
 
@@ -181,6 +185,153 @@ button.primary {
 
 .rotate {
   display: none;
+}
+
+a {
+  color: var(--active);
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+.error {
+  padding: 10px 12px;
+  border: 2px solid var(--danger);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.summary th,
+.summary td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.summary .bad {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chip {
+  min-height: 44px;
+  border-radius: 999px;
+}
+
+.chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+input[type='search'],
+textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+input[type='search'] {
+  min-height: 48px;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.row {
+  margin-bottom: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.row.flagged {
+  border: 2px solid var(--warn);
+}
+
+.row.excluded summary {
+  opacity: 0.55;
+}
+
+.row summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-height: 52px;
+  padding: 10px 12px;
+}
+
+.tag {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.warn {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+}
+
+.editor {
+  padding: 0 12px 12px;
+}
+
+.editor label {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.editor label span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.choice {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.choice input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.value {
+  display: block;
+  white-space: pre-line;
 }
 
 /* 縦向き専用：スマホを横にしたときは案内だけを出す */

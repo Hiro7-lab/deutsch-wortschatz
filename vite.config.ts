@@ -32,6 +32,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,mjs,css,html,png,svg,webmanifest}'],
         cleanupOutdatedCaches: true,
+        // PDF.js の裏方ファイルは大きいので、オフライン用に保存する上限を上げる
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
     }),
   ],
