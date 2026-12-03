@@ -65,6 +65,8 @@ export type Word = Entry & {
   id: string;
   addedAt: string;
   updatedAt: string;
-  /** 苦手。テストで間違えると付く */
+  /** 苦手。テストで間違えるか、手動で付ける */
   weak?: boolean;
+  /** 苦手の単語に、続けて正解した回数 */
+  streak?: number;
 };

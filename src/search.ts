@@ -3,7 +3,7 @@ import type { Category, Word } from './model';
 
 export type WordFilter = {
   category: Category | 'all';
-  /** 空文字は「すべて」 */
+  /** 空文字は「すべて」。groupValue の形なら「/」の前の数字でまとめて選ぶ */
   source: string;
   /** 追加日（localDate の形）。空文字は「すべて」 */
   date: string;
@@ -41,7 +41,7 @@ export function filterWords(words: readonly Word[], filter: WordFilter): Word[] 
   const found: { word: Word; rank: number }[] = [];
   for (const word of words) {
     if (filter.category !== 'all' && word.category !== filter.category) continue;
-    if (filter.source !== '' && !word.sources.includes(filter.source)) continue;
+    if (filter.source !== '' && !word.sources.some((s) => matchesSource(s, filter.source))) continue;
     if (filter.date !== '' && localDate(word.addedAt) !== filter.date) continue;
     if (filter.weakOnly && !word.weak) continue;
     let rank = 0;
@@ -60,6 +60,27 @@ export function filterWords(words: readonly Word[], filter: WordFilter): Word[] 
 
 export const allSources = (words: readonly Word[]) =>
   [...new Set(words.flatMap((w) => w.sources))].sort(collator.compare);
+
+const GROUP = 'group:';
+
+/** 出典の「/」の前の数字（「98/8 選択肢3」なら 98）。その形でなければ空文字 */
+export const sourceGroup = (source: string) => source.match(/^\s*(\d+)\s*\//)?.[1] ?? '';
+
+export const groupValue = (group: string) => GROUP + group;
+
+const matchesSource = (source: string, selected: string) =>
+  selected.startsWith(GROUP) ? sourceGroup(source) === selected.slice(GROUP.length) : source === selected;
+
+/** まとめて選べる出典と、それぞれの語数 */
+export function sourceGroups(words: readonly Word[]): { group: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const word of words) {
+    for (const group of new Set(word.sources.map(sourceGroup))) {
+      if (group !== '') counts.set(group, (counts.get(group) ?? 0) + 1);
+    }
+  }
+  return [...counts].map(([group, count]) => ({ group, count })).sort((a, b) => collator.compare(a.group, b.group));
+}
 
 export const allDates = (words: readonly Word[]) =>
   [...new Set(words.map((w) => localDate(w.addedAt)))].sort().reverse();

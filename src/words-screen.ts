@@ -3,15 +3,17 @@ import { isBackupDue } from './backup';
 import { conflictView } from './conflict-view';
 import { deleteWord, getAllWords, putWords } from './db';
 import { el } from './dom';
+import { filterControls } from './filter-controls';
 import { CATEGORIES, CATEGORY_LABEL, COLUMNS, type Category, type Entry, type FieldKey, type Word } from './model';
 import { splitSources } from './pdf/join';
 import { normalizeText } from './pdf/parse';
 import { getPrefs } from './prefs';
 import { applyPlan, entryKey, planRegistration } from './register';
-import { allDates, allSources, emptyFilter, filterWords, localDate } from './search';
+import { emptyFilter, filterWords, localDate } from './search';
 import { playButton } from './speech';
 import { exampleTexts, headwordSpeech, pastSpeech, pluralSpeech } from './speech-text';
 import { button, card, errorBox, showMessage } from './ui';
+import { weakButton } from './weak-button';
 
 // 詳細から戻ったときに同じ状態にするため、絞り込みと表示位置を覚えておく
 let filter = emptyFilter();
@@ -57,26 +59,26 @@ function showList(root: HTMLElement, words: Word[]): void {
     return;
   }
 
-  const sources = allSources(words);
-  const dates = allDates(words);
-  if (!sources.includes(filter.source)) filter.source = '';
-  if (!dates.includes(filter.date)) filter.date = '';
-
   const list = el('div');
   const count = el('p', { class: 'muted', role: 'status' });
   const refresh = () => {
     const found = filterWords(words, filter);
     count.textContent = `${found.length}件を表示（登録 ${words.length}件）`;
-    list.replaceChildren(...found.map(wordRow));
+    list.replaceChildren(...found.map((word) => wordRow(word, onWeakChange)));
     if (found.length === 0) {
       list.append(
         el('p', {}, [
           filter.weakOnly && !words.some((w) => w.weak)
-            ? '苦手の単語はまだありません。苦手の記録は、テスト（開発の段階4）で付きます。'
+            ? '苦手の単語はありません。テストで間違えるか、☆を押すと付きます。'
             : '条件に合う単語がありません。',
         ]),
       );
     }
+  };
+
+  const onWeakChange = (saved: Word) => {
+    words[words.findIndex((w) => w.id === saved.id)] = saved;
+    refresh();
   };
 
   const search = el('input', { type: 'search', placeholder: 'ドイツ語・日本語で検索', 'aria-label': '検索', autocapitalize: 'off', autocorrect: 'off' });
@@ -85,44 +87,6 @@ function showList(root: HTMLElement, words: Word[]): void {
     filter.query = search.value;
     refresh();
   });
-
-  const chips = el('div', { class: 'chips' });
-  const drawChips = () =>
-    chips.replaceChildren(
-      ...(['all', ...CATEGORIES] as const).map((value) =>
-        button(
-          value === 'all' ? 'すべて' : CATEGORY_LABEL[value],
-          () => {
-            filter.category = value;
-            drawChips();
-            refresh();
-          },
-          { class: 'chip', 'aria-pressed': String(filter.category === value) },
-        ),
-      ),
-      button(
-        '苦手',
-        () => {
-          filter.weakOnly = !filter.weakOnly;
-          drawChips();
-          refresh();
-        },
-        { class: 'chip', 'aria-pressed': String(filter.weakOnly) },
-      ),
-    );
-
-  const select = (label: string, values: string[], current: string, onChange: (value: string) => void) => {
-    const node = el('select', { 'aria-label': label }, [
-      el('option', { value: '' }, [`${label}：すべて`]),
-      ...values.map((v) => el('option', { value: v }, [v])),
-    ]);
-    node.value = current;
-    node.addEventListener('change', () => {
-      onChange(node.value);
-      refresh();
-    });
-    return node;
-  };
 
   const views: Node[] = [];
   if (isBackupDue(words, getPrefs(), Date.now())) {
@@ -137,28 +101,23 @@ function showList(root: HTMLElement, words: Word[]): void {
   }
   views.push(
     search,
-    chips,
-    el('div', { class: 'selects' }, [
-      select('出典', sources, filter.source, (v) => (filter.source = v)),
-      select('追加日', dates, filter.date, (v) => (filter.date = v)),
-    ]),
+    ...filterControls(words, filter, () => refresh()),
     el('div', { class: 'list-head' }, [count, addLink()]),
     list,
   );
-  drawChips();
   refresh();
   root.replaceChildren(...views);
   window.scrollTo(0, listScroll);
 }
 
-function wordRow(word: Word): HTMLElement {
+function wordRow(word: Word, onWeakChange: (word: Word) => void): HTMLElement {
   const link = el('a', { href: detailHref(word.id), class: 'word-link' }, [
     el('span', { class: 'tag' }, [CATEGORY_LABEL[word.category] + (word.weak ? '・苦手' : '')]),
     el('strong', { lang: 'de' }, [word.fields.headword ?? '']),
     el('span', {}, [word.fields.meaning ?? '']),
   ]);
   link.addEventListener('click', () => (listScroll = window.scrollY));
-  const row = el('div', { class: 'word-row' }, [link]);
+  const row = el('div', { class: 'word-row' }, [link, weakButton(word, onWeakChange, true)]);
   const speech = headwordSpeech(word);
   if (speech) row.append(playButton(speech));
   return row;
@@ -208,14 +167,14 @@ function showDetail(root: HTMLElement, word: Word): void {
     { class: 'danger' },
   );
 
+  const tagText = (w: Word) => CATEGORY_LABEL[w.category] + (w.weak ? '・苦手' : '');
+  const tag = el('span', { class: 'tag' }, [tagText(word)]);
+
   root.replaceChildren(
     backLink(),
-    el('section', { class: 'card' }, [
-      el('span', { class: 'tag' }, [CATEGORY_LABEL[word.category] + (word.weak ? '・苦手' : '')]),
-      headline,
-      list,
-    ]),
+    el('section', { class: 'card' }, [tag, headline, list]),
     el('div', { class: 'actions' }, [
+      weakButton(word, (saved) => (tag.textContent = tagText(saved))),
       el('a', { href: `${detailHref(word.id)}/edit`, class: 'button' }, ['編集する']),
       remove,
     ]),

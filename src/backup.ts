@@ -39,7 +39,7 @@ function copyWord(word: Word): Word {
     sources: [...word.sources],
     addedAt: word.addedAt,
     updatedAt: word.updatedAt,
-    ...(word.weak ? { weak: true } : {}),
+    ...(word.weak ? { weak: true, ...(typeof word.streak === 'number' && word.streak > 0 ? { streak: word.streak } : {}) } : {}),
   };
 }
 

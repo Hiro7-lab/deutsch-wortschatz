@@ -45,6 +45,22 @@ export async function getAllWords(): Promise<Word[]> {
   return request.result as Word[];
 }
 
+/** 保存されている最新の内容を書き換える。削除されていれば何もせず null を返す */
+export async function updateWord(id: string, change: (word: Word) => Word): Promise<Word | null> {
+  const db = await open();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const store = transaction.objectStore(STORE);
+  let result: Word | null = null;
+  const request = store.get(id);
+  request.onsuccess = () => {
+    if (!request.result) return;
+    result = change(request.result as Word);
+    store.put(result);
+  };
+  await finished(transaction);
+  return result;
+}
+
 export async function deleteWord(id: string): Promise<void> {
   const db = await open();
   const transaction = db.transaction(STORE, 'readwrite');

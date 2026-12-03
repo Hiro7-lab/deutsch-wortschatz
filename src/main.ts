@@ -5,6 +5,7 @@ import { el } from './dom';
 import { importScreen } from './import-screen';
 import { requestPersist } from './persist';
 import { settingsScreen } from './settings-screen';
+import { testScreen } from './test-screen';
 import { wordsScreen } from './words-screen';
 
 type Screen = {
@@ -32,7 +33,7 @@ const screens: Screen[] = [
     label: 'テスト',
     icon: '✅',
     title: '単語テスト',
-    render: comingSoon(4, 'ドイツ語から日本語を答えるテストです。'),
+    render: testScreen,
   },
   {
     id: 'cloze',

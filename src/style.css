@@ -9,6 +9,7 @@
   --active: #1f5fa8;
   --danger: #b3261e;
   --warn: #b26a00;
+  --ok: #1b7a3d;
   --tabs-height: 64px;
   color-scheme: light dark;
 }
@@ -23,6 +24,7 @@
     --active: #8cc0ff;
     --danger: #ff8a80;
     --warn: #ffbf47;
+    --ok: #7bd99a;
   }
 }
 
@@ -466,6 +468,121 @@ input[type='range'] {
   padding: 10px 12px;
   border: 2px solid var(--active);
   border-radius: 10px;
+}
+
+button.weak {
+  flex-shrink: 0;
+}
+
+button.weak[aria-pressed='true'] {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+button.weak.compact {
+  min-width: 48px;
+  padding: 0;
+  font-size: 1.3rem;
+}
+
+.answers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+button.answer {
+  padding: 8px 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.answer.correct {
+  border: 2px solid var(--ok);
+}
+
+button.answer.wrong {
+  border: 2px solid var(--danger);
+}
+
+button.answer:disabled {
+  opacity: 0.5;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pair button.answer {
+  min-height: 64px;
+  text-align: center;
+}
+
+.answer-text {
+  font-size: 1.25rem;
+}
+
+.verdict {
+  margin-top: 12px;
+}
+
+.verdict.correct {
+  border: 2px solid var(--ok);
+}
+
+.verdict.wrong {
+  border: 2px solid var(--danger);
+}
+
+.next-bar {
+  position: sticky;
+  bottom: calc(var(--tabs-height) + env(safe-area-inset-bottom) + 8px);
+  padding: 4px 0;
+  background: var(--bg);
+}
+
+.written {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+input[type='text'] {
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.2rem;
+}
+
+.letters {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.letters button {
+  padding: 0;
+  font-size: 1.15rem;
+}
+
+.score {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.card .chips {
+  gap: 4px;
+}
+
+.card .chip {
+  padding: 0 10px;
 }
 
 /* 縦向き専用：スマホを横にしたときは案内だけを出す */
