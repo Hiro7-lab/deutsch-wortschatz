@@ -1,4 +1,13 @@
-// 「テスト」画面：出題範囲と形式を選ぶ → 1問ずつ答える → 結果
+// 「テスト」画面：テストの種類と出題範囲を選ぶ → 1問ずつ答える → 結果
+import {
+  CONNECT_KINDS,
+  connectChoices,
+  connectQuestions,
+  filledPhrase,
+  pickConnect,
+  type ConnectKind,
+  type ConnectQuestion,
+} from './connect';
 import { getAllWords, updateWord } from './db';
 import { el } from './dom';
 import { filterControls } from './filter-controls';
@@ -9,13 +18,14 @@ import {
   gradeWritten,
   makeChoices,
   pickQuestions,
+  shuffle,
   STREAK_TO_CLEAR,
   type Format,
   type Grade,
 } from './quiz';
 import { emptyFilter, filterWords } from './search';
 import { playButton } from './speech';
-import { headwordSpeech } from './speech-text';
+import { germanOnly, headwordSpeech } from './speech-text';
 import { button, card, errorBox, showMessage } from './ui';
 import { weakButton } from './weak-button';
 
@@ -37,10 +47,21 @@ type Answered = {
   input?: string;
 };
 
+type TestKind = 'meaning' | 'connect';
+
+const TEST_KINDS: { id: TestKind; label: string; help: string }[] = [
+  { id: 'meaning', label: '単語の意味', help: '単語の意味を答えます' },
+  { id: 'connect', label: '接続問題', help: '動詞と前置詞、sich、定型句の結びつきを答えます' },
+];
+
 type Session = {
   format: Format;
   words: Word[];
   queue: Word[];
+  /** 接続問題のときだけ。queue と同じ順に並ぶ */
+  connect: ConnectQuestion[] | null;
+  /** 選択式の正解 */
+  answer: string;
   index: number;
   results: boolean[];
   choices: string[];
@@ -53,7 +74,13 @@ type Session = {
 };
 
 // 別の画面に移っても、選んだ内容と途中のテストは残す
-const setup = { scope: emptyFilter(), count: 10, format: 'choice' as Format };
+const setup = {
+  kind: 'meaning' as TestKind,
+  scope: emptyFilter(),
+  count: 10,
+  format: 'choice' as Format,
+  connect: CONNECT_KINDS.map((k) => k.id),
+};
 let session: Session | null = null;
 let root = el('div');
 
@@ -82,12 +109,49 @@ async function showSetup(): Promise<void> {
     return;
   }
 
+  drawSetup(words);
+}
+
+function drawSetup(words: Word[]): void {
+  const connect = setup.kind === 'connect';
+  // 接続問題の対象は問題の種類で決まるので、区分では絞らない
+  const pool = () => filterWords(words, connect ? { ...setup.scope, categories: [] } : setup.scope);
+  const questions = () => connectQuestions(pool(), words);
+  const selected = () => questions().filter((q) => setup.connect.includes(q.kind));
+
   const total = el('p', { role: 'status' });
-  const start = button('テストを始める', () => startSession(words, filterWords(words, setup.scope)), { class: 'primary' });
+  const start = button('テストを始める', () => (connect ? startConnect(words, selected()) : startSession(words, pool())), {
+    class: 'primary',
+  });
+
+  const kindRow = el('div', { class: 'chips' });
+  const drawKinds = () => {
+    const all = questions();
+    kindRow.replaceChildren(
+      ...CONNECT_KINDS.map((kind) =>
+        button(
+          `${kind.label}（${all.filter((q) => q.kind === kind.id).length}問）`,
+          () => {
+            setup.connect = CONNECT_KINDS.map((k) => k.id).filter((id: ConnectKind) => setup.connect.includes(id) !== (id === kind.id));
+            update();
+          },
+          { class: 'chip', 'aria-pressed': String(setup.connect.includes(kind.id)) },
+        ),
+      ),
+    );
+  };
+
   const update = () => {
-    const size = filterWords(words, setup.scope).length;
+    if (connect) drawKinds();
+    const size = connect ? selected().length : pool().length;
     const count = setup.count === 0 ? size : Math.min(size, setup.count);
-    total.textContent = size === 0 ? '条件に合う単語がありません。' : `対象：${size}語 → ${count}問出します`;
+    const unit = connect ? '問' : '語';
+    total.textContent =
+      connect && setup.connect.length === 0
+        ? '出す問題を1つ以上選んでください。'
+        : size === 0
+          ? '条件に合う問題がありません。'
+          : `対象：${size}${unit} → ${count}問出します`;
     start.disabled = size === 0;
   };
 
@@ -115,10 +179,31 @@ async function showSetup(): Promise<void> {
   const drawHelp = () => (help.textContent = FORMATS.find((f) => f.id === setup.format)!.help);
   drawHelp();
 
-  const scope = filterControls(words, setup.scope, update);
+  const kindCard = card(
+    'テストの種類',
+    el(
+      'div',
+      { class: 'chips' },
+      TEST_KINDS.map((k) =>
+        button(
+          k.label,
+          () => {
+            setup.kind = k.id;
+            drawSetup(words);
+          },
+          { class: 'chip', 'aria-pressed': String(setup.kind === k.id) },
+        ),
+      ),
+    ),
+    el('p', { class: 'muted' }, [TEST_KINDS.find((k) => k.id === setup.kind)!.help]),
+  );
+
+  const scope = filterControls(words, setup.scope, () => update(), { categories: connect ? 'none' : 'multi' });
   update();
-  target.replaceChildren(
-    card('出題範囲', ...scope),
+  root.replaceChildren(
+    kindCard,
+    card('出題範囲', ...(connect ? [] : [el('p', { class: 'muted' }, ['区分は複数選べます。'])]), ...scope),
+    ...(connect ? [card('出す問題（複数選べます）', kindRow)] : []),
     card(
       '問題数',
       choiceRow(
@@ -127,42 +212,68 @@ async function showSetup(): Promise<void> {
         (value) => (setup.count = value),
       ),
     ),
-    card(
-      '形式',
-      choiceRow(
-        FORMATS.map((f) => ({ value: f.id, label: f.label })),
-        () => setup.format,
-        (value) => {
-          setup.format = value;
-          drawHelp();
-        },
-      ),
-      help,
-    ),
+    ...(connect
+      ? []
+      : [
+          card(
+            '形式',
+            choiceRow(
+              FORMATS.map((f) => ({ value: f.id, label: f.label })),
+              () => setup.format,
+              (value) => {
+                setup.format = value;
+                drawHelp();
+              },
+            ),
+            help,
+          ),
+        ]),
     total,
     start,
     el('p', { class: 'muted' }, [
-      `間違えた単語は「苦手」になり、優先して出します。8択と自己採点では${STREAK_TO_CLEAR}回続けて正解すると外れます。記述式では、正解したあとのボタンで外せます。`,
+      connect
+        ? `接続問題は選択式です。単語帳の「補足」の欄に書かれていることを正解にします（AIは使いません）。定型句は、補足の欄に「Hunger haben は「おなかがすいている」」のような書き方がある場合だけ出ます。苦手の記録は8択と同じです。`
+        : `間違えた単語は「苦手」になり、優先して出します。8択と自己採点では${STREAK_TO_CLEAR}回続けて正解すると外れます。記述式では、正解したあとのボタンで外せます。`,
     ]),
   );
 }
 
 function startSession(words: Word[], pool: Word[]): void {
-  const queue = pickQuestions(pool, setup.count);
+  begin(setup.format, words, pickQuestions(pool, setup.count), null);
+}
+
+function startConnect(words: Word[], questions: ConnectQuestion[]): void {
+  const picked = pickConnect(questions, setup.count);
+  begin('choice', words, picked.map((q) => q.word), picked);
+}
+
+function begin(format: Format, words: Word[], queue: Word[], connect: ConnectQuestion[] | null): void {
   if (queue.length === 0) return;
-  session = { format: setup.format, words, queue, index: 0, results: [], choices: [], revealed: false, answered: null, busy: false, draft: '', previous: '' };
+  session = { format, words, queue, connect, answer: '', index: 0, results: [], choices: [], revealed: false, answered: null, busy: false, draft: '', previous: '' };
   prepare(session);
   drawSession();
   window.scrollTo(0, 0);
 }
-
 function prepare(s: Session): void {
   s.revealed = false;
   s.answered = null;
   s.busy = false;
   s.draft = '';
   s.previous = '';
-  s.choices = s.format === 'choice' ? makeChoices(s.queue[s.index], s.words) : [];
+  const word = s.queue[s.index];
+  if (s.connect) {
+    ({ answer: s.answer, choices: s.choices } = connectChoices(s.connect[s.index], s.words));
+  } else {
+    s.answer = word.fields.meaning ?? '';
+    s.choices = s.format === 'choice' ? makeChoices(word, s.words) : [];
+  }
+}
+
+/** 保存し直した単語を、出題中の同じ単語すべてに反映する（接続問題では同じ単語が何度か出る） */
+function replaceWord(s: Session, saved: Word): void {
+  s.queue.forEach((w, i) => {
+    if (w.id === saved.id) s.queue[i] = saved;
+  });
 }
 
 /* ---------- 出題 ---------- */
@@ -178,14 +289,16 @@ function drawSession(): void {
     void showSetup();
   });
   const head = el('div', { class: 'list-head' }, [
-    el('p', {}, [`${s.index + 1} / ${s.queue.length}問・${FORMATS.find((f) => f.id === s.format)!.label}`]),
+    el('p', {}, [`${s.index + 1} / ${s.queue.length}問・${s.connect ? '接続問題' : FORMATS.find((f) => f.id === s.format)!.label}`]),
     quit,
   ]);
 
   const question = el('section', { class: 'card' }, [
     el('span', { class: 'tag' }, [CATEGORY_LABEL[word.category] + (word.weak ? '・苦手' : '')]),
   ]);
-  if (s.format === 'written') {
+  if (s.connect) {
+    question.append(...connectHeadline(s.connect[s.index]));
+  } else if (s.format === 'written') {
     question.append(
       el('div', { class: 'headline' }, [el('h2', {}, [word.fields.meaning ?? ''])]),
       el('p', { class: 'muted' }, [
@@ -198,7 +311,7 @@ function drawSession(): void {
 
   const views: Node[] = [head, question];
   if (s.previous) views.splice(1, 0, el('p', { class: 'muted', role: 'status' }, [s.previous]));
-  if (s.format === 'choice') views.push(...choiceView(s, word));
+  if (s.format === 'choice') views.push(...choiceView(s));
   else if (s.format === 'self') views.push(...selfView(s, word));
   else views.push(...writtenView(s, word));
   if (s.answered) views.push(...afterAnswer(s, word));
@@ -210,6 +323,42 @@ function germanHeadline(word: Word): HTMLElement {
   const speech = headwordSpeech(word);
   if (speech) headline.append(playButton(speech));
   return headline;
+}
+
+function connectHeadline(q: ConnectQuestion): Node[] {
+  const nodes: Node[] = [];
+  if (q.title) {
+    const headline = el('div', { class: 'headline' }, [el('h2', { lang: 'de' }, [q.title])]);
+    const speech = germanOnly(q.title);
+    if (speech) headline.append(playButton(speech));
+    nodes.push(headline);
+  }
+  if (q.prompt) nodes.push(el('p', { class: 'connect-prompt' }, [q.prompt]));
+  nodes.push(el('p', {}, [`意味：${q.hint}`]), el('p', { class: 'muted' }, [CONNECT_KINDS.find((k) => k.id === q.kind)!.ask]));
+  return nodes;
+}
+
+/** 接続問題の答えのあとに出す説明 */
+function connectDetail(q: ConnectQuestion, answer: string): Node[] {
+  const nodes: Node[] = [el('p', { class: 'muted' }, ['正解'])];
+  if (q.kind === 'phrase') {
+    const phrase = filledPhrase(q);
+    const line = el('div', { class: 'headline' }, [el('h2', { lang: 'de' }, [phrase])]);
+    const speech = germanOnly(phrase.replace(/[（(][^）)]*[）)]/g, ' '));
+    if (speech) line.append(playButton(speech));
+    nodes.push(line);
+  } else {
+    nodes.push(el('h2', {}, [answer]));
+  }
+  if (q.answers.length > 1) nodes.push(el('p', {}, [`どちらも使います：${q.answers.join('、')}`]));
+  nodes.push(
+    el('p', {}, [
+      el('a', { href: `#/words/id/${encodeURIComponent(q.word.id)}`, lang: 'de' }, [q.word.fields.headword ?? '']),
+      `：${q.word.fields.meaning ?? ''}`,
+    ]),
+  );
+  if (q.word.fields.note) nodes.push(el('p', { class: 'muted' }, ['単語帳の補足']), el('p', { class: 'word-note' }, [q.word.fields.note]));
+  return nodes;
 }
 
 /** 答えを記録して、画面を描き直す */
@@ -224,7 +373,7 @@ async function record(s: Session, correct: boolean, extra: Partial<Answered> = {
     console.error(error);
     showMessage('苦手の記録を保存できませんでした。');
   }
-  s.queue[s.index] = after;
+  replaceWord(s, after);
   s.results[s.index] = correct;
   let note = '';
   if (!correct) note = '苦手に記録しました。';
@@ -251,8 +400,8 @@ const redraw = (s: Session) => {
   if (session === s) drawSession();
 };
 
-function choiceView(s: Session, word: Word): Node[] {
-  const correct = word.fields.meaning ?? '';
+function choiceView(s: Session): Node[] {
+  const correct = s.answer;
   const list = el(
     'div',
     { class: 'answers' },
@@ -273,7 +422,7 @@ function choiceView(s: Session, word: Word): Node[] {
     }),
   );
   const views: Node[] = [list];
-  if (s.choices.length < 8) views.push(el('p', { class: 'muted' }, ['同じ区分に選べる単語が少ないため、選択肢が8つより少なくなっています。']));
+  if (!s.connect && s.choices.length < 8) views.push(el('p', { class: 'muted' }, ['同じ区分に選べる単語が少ないため、選択肢が8つより少なくなっています。']));
   return views;
 }
 
@@ -308,7 +457,7 @@ function selfView(s: Session, word: Word): Node[] {
       button('× できない', () => grade(false), { class: 'answer wrong' }),
       button('○ できた', () => grade(true), { class: 'answer correct' }),
     ]),
-    el('div', { class: 'actions' }, [weakButton(word, (saved) => (s.queue[s.index] = saved))]),
+    el('div', { class: 'actions' }, [weakButton(word, (saved) => replaceWord(s, saved))]),
   ];
 }
 
@@ -370,6 +519,7 @@ function afterAnswer(s: Session, word: Word): Node[] {
   const box = el('section', { class: `card verdict ${correct ? 'correct' : 'wrong'}`, role: 'status' }, [
     el('h2', {}, [correct ? '○ 正解' : '× 不正解']),
   ]);
+  if (s.connect) box.append(...connectDetail(s.connect[s.index], s.answer));
   if (grade) {
     const speech = headwordSpeech({ ...word, fields: { ...word.fields, headword: grade.answer } });
     const line = el('div', { class: 'headline' }, [el('h2', { lang: 'de' }, [grade.answer])]);
@@ -385,7 +535,7 @@ function afterAnswer(s: Session, word: Word): Node[] {
     box,
     el('div', { class: 'actions' }, [
       weakButton(s.queue[s.index], (saved) => {
-        s.queue[s.index] = saved;
+        replaceWord(s, saved);
         redraw(s);
       }),
     ]),
@@ -397,14 +547,21 @@ function afterAnswer(s: Session, word: Word): Node[] {
 
 function drawResult(s: Session): void {
   const right = s.results.filter(Boolean).length;
-  const wrong = s.queue.filter((_, i) => !s.results[i]);
-  const rows = wrong.map((word) => {
+  const wrong = s.queue.map((_, i) => i).filter((i) => !s.results[i]);
+  const rows = wrong.map((i) => {
+    const word = s.queue[i];
+    const q = s.connect?.[i];
+    const detail = !q
+      ? (word.fields.meaning ?? '')
+      : q.kind === 'phrase'
+        ? `${filledPhrase(q)}：${q.hint}`
+        : `${q.prompt || 'sich'} → ${q.answers.join('、')}`;
     const row = el('div', { class: 'word-row' }, [
       el('a', { href: `#/words/id/${encodeURIComponent(word.id)}`, class: 'word-link' }, [
         el('strong', { lang: 'de' }, [word.fields.headword ?? '']),
-        el('span', {}, [word.fields.meaning ?? '']),
+        el('span', {}, [detail]),
       ]),
-      weakButton(word, (saved) => (s.queue[s.queue.findIndex((w) => w.id === saved.id)] = saved), true),
+      weakButton(word, (saved) => replaceWord(s, saved), true),
     ]);
     const speech = headwordSpeech(word);
     if (speech) row.append(playButton(speech));
@@ -415,10 +572,14 @@ function drawResult(s: Session): void {
   if (wrong.length > 0) {
     actions.append(
       button(
-        `間違えた単語をもう一度（${wrong.length}問）`,
+        `${s.connect ? '間違えた問題' : '間違えた単語'}をもう一度（${wrong.length}問）`,
         () => {
-          const queue = pickQuestions(s.queue.filter((_, i) => !s.results[i]), 0);
-          session = { ...s, queue, index: 0, results: [] };
+          if (s.connect) {
+            const again = shuffle(wrong);
+            session = { ...s, queue: again.map((i) => s.queue[i]), connect: again.map((i) => s.connect![i]), index: 0, results: [] };
+          } else {
+            session = { ...s, queue: pickQuestions(wrong.map((i) => s.queue[i]), 0), index: 0, results: [] };
+          }
           prepare(session);
           drawSession();
           window.scrollTo(0, 0);
@@ -437,7 +598,7 @@ function drawResult(s: Session): void {
 
   root.replaceChildren(
     card('結果', el('p', { class: 'score' }, [`${s.queue.length}問中 ${right}問正解`])),
-    ...(wrong.length > 0 ? [el('p', {}, ['間違えた単語']), ...rows] : [el('p', {}, ['全問正解です。'])]),
+    ...(wrong.length > 0 ? [el('p', {}, [s.connect ? '間違えた問題' : '間違えた単語']), ...rows] : [el('p', {}, ['全問正解です。'])]),
     actions,
   );
 }

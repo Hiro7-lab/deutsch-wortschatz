@@ -1,10 +1,16 @@
 // 区分・苦手・出典・追加日の絞り込み部品（単語帳の一覧と、テストの出題範囲で使う）
 import { el } from './dom';
-import { CATEGORIES, CATEGORY_LABEL, type Word } from './model';
+import { CATEGORIES, CATEGORY_LABEL, type Category, type Word } from './model';
 import { allDates, allSources, groupValue, sourceGroups, type WordFilter } from './search';
 import { button } from './ui';
 
-export function filterControls(words: readonly Word[], filter: WordFilter, onChange: () => void): HTMLElement[] {
+type Options = {
+  /** 区分の選び方。single：1つだけ（既定）、multi：複数、none：区分を出さない */
+  categories?: 'single' | 'multi' | 'none';
+};
+
+export function filterControls(words: readonly Word[], filter: WordFilter, onChange: () => void, options: Options = {}): HTMLElement[] {
+  const mode = options.categories ?? 'single';
   const groups = sourceGroups(words);
   const sources = allSources(words);
   const dates = allDates(words);
@@ -23,13 +29,21 @@ export function filterControls(words: readonly Word[], filter: WordFilter, onCha
       },
       { class: 'chip', 'aria-pressed': String(pressed) },
     );
+  const choose = (category: Category) => {
+    if (mode !== 'multi') return void (filter.categories = [category]);
+    const next = CATEGORIES.filter((c) => filter.categories.includes(c) !== (c === category));
+    // 全部選んだら「すべて」と同じ
+    filter.categories = next.length === CATEGORIES.length ? [] : next;
+  };
+  const categoryChips = () =>
+    mode === 'none'
+      ? []
+      : [
+          chip('すべて', filter.categories.length === 0, () => (filter.categories = [])),
+          ...CATEGORIES.map((c) => chip(CATEGORY_LABEL[c], filter.categories.includes(c), () => choose(c))),
+        ];
   const drawChips = () =>
-    chips.replaceChildren(
-      ...(['all', ...CATEGORIES] as const).map((value) =>
-        chip(value === 'all' ? 'すべて' : CATEGORY_LABEL[value], filter.category === value, () => (filter.category = value)),
-      ),
-      chip('苦手', filter.weakOnly, () => (filter.weakOnly = !filter.weakOnly)),
-    );
+    chips.replaceChildren(...categoryChips(), chip('苦手', filter.weakOnly, () => (filter.weakOnly = !filter.weakOnly)));
   drawChips();
 
   const option = (value: string, label = value) => el('option', { value }, [label]);

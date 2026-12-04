@@ -524,6 +524,16 @@ button.answer:disabled {
   font-size: 1.25rem;
 }
 
+.connect-prompt {
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.word-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .verdict {
   margin-top: 12px;
 }

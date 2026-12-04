@@ -2,7 +2,8 @@
 import type { Category, Word } from './model';
 
 export type WordFilter = {
-  category: Category | 'all';
+  /** 選んだ区分。空なら「すべて」 */
+  categories: Category[];
   /** 空文字は「すべて」。groupValue の形なら「/」の前の数字でまとめて選ぶ */
   source: string;
   /** 追加日（localDate の形）。空文字は「すべて」 */
@@ -11,7 +12,7 @@ export type WordFilter = {
   query: string;
 };
 
-export const emptyFilter = (): WordFilter => ({ category: 'all', source: '', date: '', weakOnly: false, query: '' });
+export const emptyFilter = (): WordFilter => ({ categories: [], source: '', date: '', weakOnly: false, query: '' });
 
 /** 大文字小文字、ウムラウト（ä→a）、ß→ss、ハイフンの種類の違いを無視して比べる形にする */
 export function fold(text: string): string {
@@ -40,7 +41,7 @@ export function filterWords(words: readonly Word[], filter: WordFilter): Word[] 
   const query = fold(filter.query.trim());
   const found: { word: Word; rank: number }[] = [];
   for (const word of words) {
-    if (filter.category !== 'all' && word.category !== filter.category) continue;
+    if (filter.categories.length > 0 && !filter.categories.includes(word.category)) continue;
     if (filter.source !== '' && !word.sources.some((s) => matchesSource(s, filter.source))) continue;
     if (filter.date !== '' && localDate(word.addedAt) !== filter.date) continue;
     if (filter.weakOnly && !word.weak) continue;

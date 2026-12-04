@@ -31,7 +31,7 @@ describe('検索と絞り込み', () => {
     expect(find({ query: 'くるくる' })).toEqual([]);
   });
   it('区分、出典、追加日、苦手で絞り込める', () => {
-    expect(find({ category: 'verb' })).toEqual(['c']);
+    expect(find({ categories: ['verb'] })).toEqual(['c']);
     expect(find({ source: '2/2' })).toEqual(['b']);
     expect(find({ date: localDate('2026-03-05T03:00:00.000Z') })).toEqual(['c']);
     expect(find({ weakOnly: true })).toEqual(['b']);
