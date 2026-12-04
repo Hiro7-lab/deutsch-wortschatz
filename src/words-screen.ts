@@ -11,9 +11,10 @@ import { getPrefs } from './prefs';
 import { applyPlan, entryKey, planRegistration } from './register';
 import { emptyFilter, filterWords, localDate } from './search';
 import { playButton } from './speech';
-import { exampleTexts, headwordSpeech, pastSpeech, pluralSpeech } from './speech-text';
+import { headwordSpeech } from './speech-text';
 import { button, card, errorBox, showMessage } from './ui';
 import { weakButton } from './weak-button';
+import { cardSections, cardTitle, type CardLine } from './word-card';
 
 // 詳細から戻ったときに同じ状態にするため、絞り込みと表示位置を覚えておく
 let filter = emptyFilter();
@@ -27,7 +28,7 @@ export function wordsScreen(args: string[]): Node[] {
       if (args[0] === 'id') {
         const word = words.find((w) => w.id === args[1]);
         if (!word) return root.replaceChildren(card('単語が見つかりません', backLink()));
-        return args[2] === 'edit' ? showForm(root, word) : showDetail(root, word);
+        return args[2] === 'edit' ? showForm(root, word) : showDetail(root, word, words);
       }
       showList(root, words);
     })
@@ -125,30 +126,20 @@ function wordRow(word: Word, onWeakChange: (word: Word) => void): HTMLElement {
 
 /* ---------- 詳細 ---------- */
 
-function showDetail(root: HTMLElement, word: Word): void {
-  const headword = headwordSpeech(word);
-  const headline = el('div', { class: 'headline' }, [el('h2', { lang: 'de' }, [word.fields.headword ?? ''])]);
-  if (headword) headline.append(playButton(headword));
+function showDetail(root: HTMLElement, word: Word, words: Word[]): void {
+  const speech = headwordSpeech(word);
+  const headline = el('div', { class: 'headline' }, [el('h2', { lang: 'de' }, [cardTitle(word)])]);
+  if (speech) headline.append(playButton(speech, ''));
 
   const list = el('dl', { class: 'detail' });
-  for (const column of COLUMNS[word.category]) {
-    const value = column.key === 'source' ? word.sources.join(', ') : (word.fields[column.key] ?? '');
-    const body = el('dd', {}, [el('span', value ? { class: 'value' } : { class: 'muted' }, [value || '（空欄）'])]);
-    if (column.key === 'note') {
-      const plural = pluralSpeech(word);
-      if (plural) body.append(speechRow('複数形', plural));
-      const examples = exampleTexts(word);
-      if (examples.length > 0) {
-        body.append(el('p', { class: 'muted' }, ['例文・語句（この欄のドイツ語）']), ...examples.map((t) => speechRow('', t)));
-      }
-    }
-    if (column.key === 'past') {
-      const past = pastSpeech(word);
-      if (past) body.append(speechRow('過去形・過去分詞', past));
-    }
-    list.append(el('dt', {}, [column.name]), body);
+  for (const section of cardSections(word)) {
+    list.append(el('dt', {}, [section.label]), el('dd', {}, section.lines.map(cardLine)));
   }
-  list.append(el('dt', {}, ['追加日']), el('dd', {}, [localDate(word.addedAt)]));
+
+  // 「前」「次」は、一覧の表示（絞り込み・検索）どおりの順。その中にない単語なら、全部の順
+  let order = filterWords(words, filter);
+  if (!order.some((w) => w.id === word.id)) order = filterWords(words, emptyFilter());
+  const at = order.findIndex((w) => w.id === word.id);
 
   const remove = button(
     'この単語を削除',
@@ -167,25 +158,41 @@ function showDetail(root: HTMLElement, word: Word): void {
     { class: 'danger' },
   );
 
-  const tagText = (w: Word) => CATEGORY_LABEL[w.category] + (w.weak ? '・苦手' : '');
-  const tag = el('span', { class: 'tag' }, [tagText(word)]);
+  const weakTag = el('span', { class: 'tag' }, ['苦手']);
+  weakTag.hidden = !word.weak;
+  const head = el('div', { class: 'word-card-head' }, [
+    el('span', { class: 'word-card-category' }, [CATEGORY_LABEL[word.category]]),
+    weakTag,
+    el('nav', { 'aria-label': '単語の移動' }, [stepLink('← 前', order[at - 1]), stepLink('次 →', order[at + 1])]),
+  ]);
 
   root.replaceChildren(
     backLink(),
-    el('section', { class: 'card' }, [tag, headline, list]),
+    el('section', { class: 'card word-card' }, [head, headline, list]),
     el('div', { class: 'actions' }, [
-      weakButton(word, (saved) => (tag.textContent = tagText(saved))),
+      weakButton(word, (saved) => (weakTag.hidden = !saved.weak)),
       el('a', { href: `${detailHref(word.id)}/edit`, class: 'button' }, ['編集する']),
       remove,
     ]),
   );
 }
 
-function speechRow(label: string, text: string): HTMLElement {
-  return el('div', { class: 'speech-row' }, [
-    playButton(text),
-    el('span', {}, [...(label ? [el('span', { class: 'muted' }, [`${label}：`])] : []), el('span', { lang: 'de' }, [text])]),
-  ]);
+/** 前後の単語へのリンク。端では押せない表示にする */
+function stepLink(label: string, target: Word | undefined): HTMLElement {
+  if (!target) return el('span', { class: 'step', 'aria-disabled': 'true' }, [label]);
+  const href = detailHref(target.id);
+  const link = el('a', { class: 'step', href }, [label]);
+  // 何語も移っても、iPhoneの「戻る」で1語ずつ戻らずに済むように、履歴を増やさない
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    location.replace(href);
+  });
+  return link;
+}
+
+function cardLine(line: CardLine): HTMLElement {
+  const text = el('span', { class: 'value', ...(line.german ? { lang: 'de' } : {}) }, [line.text]);
+  return el('div', { class: 'card-line' }, [text, ...(line.speech ? [playButton(line.speech, '')] : [])]);
 }
 
 /* ---------- 追加・編集 ---------- */
