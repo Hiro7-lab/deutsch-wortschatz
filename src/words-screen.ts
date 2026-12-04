@@ -10,7 +10,7 @@ import { normalizeText } from './pdf/parse';
 import { getPrefs } from './prefs';
 import { applyPlan, entryKey, planRegistration } from './register';
 import { emptyFilter, filterWords, localDate } from './search';
-import { playButton } from './speech';
+import { playButton, speakAuto } from './speech';
 import { headwordSpeech } from './speech-text';
 import { button, card, errorBox, showMessage } from './ui';
 import { weakButton } from './weak-button';
@@ -163,6 +163,10 @@ function showDetail(root: HTMLElement, word: Word, words: Word[]): void {
       remove,
     ]),
   );
+
+  // 読み込みの間に別の画面へ移っていたら、読み上げない
+  const speech = headwordSpeech(word);
+  if (speech && root.isConnected) speakAuto(speech);
 }
 
 /** 前後の単語へのリンク。端では押せない表示にする */

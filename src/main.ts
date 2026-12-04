@@ -6,7 +6,7 @@ import { el } from './dom';
 import { importScreen } from './import-screen';
 import { requestPersist } from './persist';
 import { settingsScreen } from './settings-screen';
-import { stopSpeech } from './speech';
+import { stopSpeech, unlockSpeechOnTap } from './speech';
 import { testScreen } from './test-screen';
 import { wordsScreen } from './words-screen';
 
@@ -102,5 +102,6 @@ window.addEventListener('offline', updateNetworkBadge);
 void requestPersist();
 initInstall(render);
 initUpdates();
+unlockSpeechOnTap();
 updateNetworkBadge();
 render();

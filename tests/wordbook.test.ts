@@ -92,6 +92,14 @@ describe('バックアップ', () => {
     expect(backup.settings.rate).toBe(1.2);
   });
 
+  it('自動で読み上げる設定も書き出して戻せる（古いファイルにはなくてよい）', () => {
+    expect(backup.settings.autoSpeak).toBe(true);
+    const off = parseBackup(JSON.stringify(makeBackup(words, { ...DEFAULT_PREFS, autoSpeak: false }, now)));
+    expect(off.ok && off.backup.settings.autoSpeak).toBe(false);
+    const old = parseBackup(text.replace('"autoSpeak":true,', ''));
+    expect(old.ok && 'autoSpeak' in old.backup.settings).toBe(false);
+  });
+
   it('今ある単語は消さず、苦手の記録と出典をまとめる', () => {
     const existing = [make('x', 'der Blumpf', { sources: ['9/9'] })];
     const result = restore(existing);

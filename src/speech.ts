@@ -1,4 +1,4 @@
-// ドイツ語の読み上げ（ブラウザの SpeechSynthesis を使う）。タップしたときだけ再生する
+// ドイツ語の読み上げ（ブラウザの SpeechSynthesis を使う）。再生ボタンと、設定がオンのときの自動読み上げ
 import { getPrefs } from './prefs';
 import { button, showMessage } from './ui';
 
@@ -72,6 +72,41 @@ export function speak(text: string, onStatus: (status: string) => void = () => {
   if (!voicesLoaded()) return showMessage('声を読み込んでいます。少し待ってから、もう一度タップしてください。');
   const voice = currentVoice();
   if (!voice) return showMessage(NO_GERMAN_VOICE);
+  play(synth, voice, text, onStatus, (error) => showMessage(`読み上げできませんでした（${error}）。`));
+}
+
+/** 画面を開いたときの自動読み上げ。操作の結果ではないので、できなくてもお知らせは出さない */
+export function speakAuto(text: string): void {
+  if (!synth || !getPrefs().autoSpeak) return;
+  const voice = currentVoice();
+  if (voice) play(synth, voice, text, () => {}, (error) => console.warn('自動の読み上げに失敗', error));
+}
+
+/**
+ * iPhone（WebKit）は、タップの処理の中で一度 speak を呼ぶまで、それ以外の speak を黙って無視する。
+ * 単語の画面はタップの後で描くので、最初のタップのときに無音で一度呼んでおく
+ */
+export function unlockSpeechOnTap(): void {
+  if (!synth) return;
+  const unlock = () => {
+    if (!getPrefs().autoSpeak) return;
+    document.removeEventListener('click', unlock);
+    // タップした再生ボタンなどがすでに読み上げていれば、それで足りる
+    if (synth.speaking || synth.pending) return;
+    const silent = new SpeechSynthesisUtterance(' ');
+    silent.volume = 0;
+    synth.speak(silent);
+  };
+  document.addEventListener('click', unlock);
+}
+
+function play(
+  synth: SpeechSynthesis,
+  voice: SpeechSynthesisVoice,
+  text: string,
+  onStatus: (status: string) => void,
+  onFail: (error: string) => void,
+): void {
   synth.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.voice = voice;
@@ -87,7 +122,7 @@ export function speak(text: string, onStatus: (status: string) => void = () => {
   utterance.onend = () => report('');
   utterance.onerror = (event) => {
     report('');
-    if (event.error !== 'interrupted' && event.error !== 'canceled') showMessage(`読み上げできませんでした（${event.error}）。`);
+    if (event.error !== 'interrupted' && event.error !== 'canceled') onFail(event.error);
   };
   speaking = utterance;
   synth.speak(speaking);

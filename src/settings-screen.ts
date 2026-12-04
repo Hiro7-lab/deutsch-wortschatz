@@ -60,10 +60,29 @@ function speechSection(): HTMLElement {
       rateText.textContent = `速さ：${Number(rate.value).toFixed(1)}倍`;
     });
 
+    const auto = el('div', { class: 'chips' });
+    const drawAuto = () =>
+      auto.replaceChildren(
+        ...[true, false].map((value) =>
+          button(
+            value ? 'オン' : 'オフ',
+            () => {
+              setPrefs({ autoSpeak: value });
+              drawAuto();
+            },
+            { class: 'chip', 'aria-pressed': String(getPrefs().autoSpeak === value) },
+          ),
+        ),
+      );
+    drawAuto();
+
     body.replaceChildren(
       el('label', { class: 'field' }, [el('span', {}, ['声（ドイツ語）']), select]),
       el('label', { class: 'field' }, [rateText, rate]),
       button('▶ 試しに聞く', () => speak('Guten Tag. Das ist ein Test.')),
+      el('p', {}, ['自動で読み上げる']),
+      auto,
+      el('p', { class: 'muted' }, ['単語の個別ページと、単語の意味のテスト（8択・自己採点）の問題を開いたときに、見出し語を読み上げます。']),
     );
   };
   const stop = watchVoices(() => {

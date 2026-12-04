@@ -27,7 +27,7 @@ import {
 } from './quiz';
 import { loadHistory, markAsked, saveHistory, startRound, type History, type HistoryKind } from './rotation';
 import { emptyFilter, filterWords } from './search';
-import { playButton } from './speech';
+import { playButton, speakAuto } from './speech';
 import { germanOnly, headwordSpeech } from './speech-text';
 import { button, card, errorBox, showMessage } from './ui';
 import { weakButton } from './weak-button';
@@ -90,8 +90,10 @@ let root = el('div');
 
 export function testScreen(): Node[] {
   root = el('div');
-  if (session) drawSession();
-  else void showSetup();
+  if (session) {
+    drawSession();
+    if (!session.answered) announce(session);
+  } else void showSetup();
   return [root];
 }
 
@@ -264,10 +266,25 @@ function pickNew<T>(kind: HistoryKind, pick: (history: History) => T[]): T[] {
 function begin(format: Format, words: Word[], queue: Word[], connect: ConnectQuestion[] | null): void {
   if (queue.length === 0) return;
   session = { format, words, queue, connect, answer: '', index: 0, results: [], choices: [], revealed: false, answered: null, busy: false, draft: '', previous: '' };
-  prepare(session);
+  show(session);
+}
+
+/** いまの番号の問題を用意して、画面に出す（全部終わっていれば結果） */
+function show(s: Session): void {
+  const asking = s.index < s.queue.length;
+  if (asking) prepare(s);
   drawSession();
   window.scrollTo(0, 0);
+  if (asking) announce(s);
 }
+
+/** 単語の意味の8択と自己採点では、問題の見出し語を読み上げる（記述式は答えが分かるので読まない。接続問題も読まない） */
+function announce(s: Session): void {
+  if (s.connect || s.format === 'written' || s.index >= s.queue.length) return;
+  const speech = headwordSpeech(s.queue[s.index]);
+  if (speech) speakAuto(speech);
+}
+
 function prepare(s: Session): void {
   s.revealed = false;
   s.answered = null;
@@ -407,9 +424,7 @@ async function record(s: Session, correct: boolean, extra: Partial<Answered> = {
 
 function next(s: Session): void {
   s.index++;
-  if (s.index < s.queue.length) prepare(s);
-  drawSession();
-  window.scrollTo(0, 0);
+  show(s);
 }
 
 const redraw = (s: Session) => {
@@ -612,9 +627,7 @@ function drawResult(s: Session): void {
           } else {
             session = { ...s, queue: pickQuestions(wrong.map((i) => s.queue[i]), 0), index: 0, results: [] };
           }
-          prepare(session);
-          drawSession();
-          window.scrollTo(0, 0);
+          show(session);
         },
         { class: 'primary' },
       ),
