@@ -6,6 +6,7 @@ import {
   connectQuestions,
   filledPhrase,
   pickConnect,
+  questionKey,
   type ConnectKind,
   type ConnectQuestion,
 } from './connect';
@@ -24,11 +25,13 @@ import {
   type Format,
   type Grade,
 } from './quiz';
+import { loadHistory, markAsked, saveHistory, startRound, type History, type HistoryKind } from './rotation';
 import { emptyFilter, filterWords } from './search';
 import { playButton } from './speech';
 import { germanOnly, headwordSpeech } from './speech-text';
 import { button, card, errorBox, showMessage } from './ui';
 import { weakButton } from './weak-button';
+import { wordCardView } from './word-card-view';
 
 const FORMATS: { id: Format; label: string; help: string }[] = [
   { id: 'choice', label: '8択', help: 'ドイツ語を見て、和訳を8つから選びます' },
@@ -231,21 +234,31 @@ function drawSetup(words: Word[]): void {
         ]),
     total,
     start,
+    el('p', { class: 'muted' }, ['苦手の単語を先に出し、残りはまだ出していない単語から順に出します。']),
     el('p', { class: 'muted' }, [
       connect
         ? `接続問題は選択式です。単語帳の「補足」の欄に書かれていることを正解にします（AIは使いません）。定型句は、補足の欄に「Hunger haben は「おなかがすいている」」のような書き方がある場合だけ出ます。苦手の記録は8択と同じです。`
-        : `間違えた単語は「苦手」になり、優先して出します。8択と自己採点では${STREAK_TO_CLEAR}回続けて正解すると外れます。記述式では、正解したあとのボタンで外せます。`,
+        : `間違えた単語は「苦手」になります。8択と自己採点では${STREAK_TO_CLEAR}回続けて正解すると外れます。記述式では、正解したあとのボタンで外せます。`,
     ]),
   );
 }
 
 function startSession(words: Word[], pool: Word[]): void {
-  begin(setup.format, words, pickQuestions(pool, setup.count), null);
+  begin(setup.format, words, pickNew('meaning', (history) => pickQuestions(pool, setup.count, history)), null);
 }
 
 function startConnect(words: Word[], questions: ConnectQuestion[]): void {
-  const picked = pickConnect(questions, setup.count);
+  const picked = pickNew('connect', (history) => pickConnect(questions, setup.count, history));
   begin('choice', words, picked.map((q) => q.word), picked);
+}
+
+/** 出題の記録を見て選び、新しいテストの記録を始める */
+function pickNew<T>(kind: HistoryKind, pick: (history: History) => T[]): T[] {
+  const history = loadHistory(kind);
+  const picked = pick(history);
+  if (picked.length > 0) startRound(history);
+  saveHistory(kind, history);
+  return picked;
 }
 
 function begin(format: Format, words: Word[], queue: Word[], connect: ConnectQuestion[] | null): void {
@@ -264,10 +277,19 @@ function prepare(s: Session): void {
   const word = s.queue[s.index];
   if (s.connect) {
     ({ answer: s.answer, choices: s.choices } = connectChoices(s.connect[s.index], s.words));
+    remember('connect', [word.id, questionKey(s.connect[s.index])]);
   } else {
     s.answer = word.fields.meaning ?? '';
     s.choices = s.format === 'choice' ? makeChoices(word, s.words) : [];
+    remember('meaning', [word.id]);
   }
+}
+
+/** 画面に出した問題を記録する（途中でやめたら、出していない分は記録しない） */
+function remember(kind: HistoryKind, keys: string[]): void {
+  const history = loadHistory(kind);
+  markAsked(history, keys);
+  saveHistory(kind, history);
 }
 
 /** 保存し直した単語を、出題中の同じ単語すべてに反映する（接続問題では同じ単語が何度か出る） */
@@ -352,13 +374,6 @@ function connectDetail(q: ConnectQuestion, answer: string): Node[] {
     nodes.push(el('h2', {}, [answer]));
   }
   if (q.answers.length > 1) nodes.push(el('p', {}, [`どちらも使います：${q.answers.map((a) => answerLabel(q, a)).join('、')}`]));
-  nodes.push(
-    el('p', {}, [
-      el('a', { href: `#/words/id/${encodeURIComponent(q.word.id)}`, lang: 'de' }, [q.word.fields.headword ?? '']),
-      `：${q.word.fields.meaning ?? ''}`,
-    ]),
-  );
-  if (q.word.fields.note) nodes.push(el('p', { class: 'muted' }, ['単語帳の補足']), el('p', { class: 'word-note' }, [q.word.fields.note]));
   return nodes;
 }
 
@@ -440,6 +455,7 @@ function selfView(s: Session, word: Word): Node[] {
       ),
     ];
   }
+  const view = wordCardView(word);
   // 自分で採点したら、そのまま次の問題へ進む
   const grade = (correct: boolean) =>
     void record(s, correct).then((done) => {
@@ -454,11 +470,18 @@ function selfView(s: Session, word: Word): Node[] {
     });
   return [
     el('section', { class: 'card' }, [el('p', { class: 'answer-text' }, [word.fields.meaning ?? ''])]),
-    el('div', { class: 'pair' }, [
+    view.node,
+    el('div', { class: 'actions' }, [
+      weakButton(word, (saved) => {
+        replaceWord(s, saved);
+        view.setWeak(Boolean(saved.weak));
+      }),
+    ]),
+    // 単語のカードが長くても採点できるように、ボタンは画面の下に残す
+    el('div', { class: 'next-bar pair' }, [
       button('× できない', () => grade(false), { class: 'answer wrong' }),
       button('○ できた', () => grade(true), { class: 'answer correct' }),
     ]),
-    el('div', { class: 'actions' }, [weakButton(word, (saved) => replaceWord(s, saved))]),
   ];
 }
 
@@ -534,11 +557,14 @@ function afterAnswer(s: Session, word: Word): Node[] {
   const last = s.index + 1 >= s.queue.length;
   return [
     box,
+    // 正解でも不正解でも、その単語の単語帳の内容を出す
+    wordCardView(s.queue[s.index]).node,
     el('div', { class: 'actions' }, [
       weakButton(s.queue[s.index], (saved) => {
         replaceWord(s, saved);
         redraw(s);
       }),
+      ...(s.connect ? [el('a', { href: `#/words/id/${encodeURIComponent(word.id)}`, class: 'button' }, ['単語帳のページを開く'])] : []),
     ]),
     el('div', { class: 'next-bar' }, [button(last ? '結果を見る' : '次へ', () => next(s), { class: 'primary' })]),
   ];

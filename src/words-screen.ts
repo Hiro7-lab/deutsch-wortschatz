@@ -14,7 +14,7 @@ import { playButton } from './speech';
 import { headwordSpeech } from './speech-text';
 import { button, card, errorBox, showMessage } from './ui';
 import { weakButton } from './weak-button';
-import { cardSections, cardTitle, type CardLine } from './word-card';
+import { wordCardView } from './word-card-view';
 
 // 詳細から戻ったときに同じ状態にするため、絞り込みと表示位置を覚えておく
 let filter = emptyFilter();
@@ -127,15 +127,6 @@ function wordRow(word: Word, onWeakChange: (word: Word) => void): HTMLElement {
 /* ---------- 詳細 ---------- */
 
 function showDetail(root: HTMLElement, word: Word, words: Word[]): void {
-  const speech = headwordSpeech(word);
-  const headline = el('div', { class: 'headline' }, [el('h2', { lang: 'de' }, [cardTitle(word)])]);
-  if (speech) headline.append(playButton(speech, ''));
-
-  const list = el('dl', { class: 'detail' });
-  for (const section of cardSections(word)) {
-    list.append(el('dt', {}, [section.label]), el('dd', {}, section.lines.map(cardLine)));
-  }
-
   // 「前」「次」は、一覧の表示（絞り込み・検索）どおりの順。その中にない単語なら、全部の順
   let order = filterWords(words, filter);
   if (!order.some((w) => w.id === word.id)) order = filterWords(words, emptyFilter());
@@ -158,19 +149,16 @@ function showDetail(root: HTMLElement, word: Word, words: Word[]): void {
     { class: 'danger' },
   );
 
-  const weakTag = el('span', { class: 'tag' }, ['苦手']);
-  weakTag.hidden = !word.weak;
-  const head = el('div', { class: 'word-card-head' }, [
-    el('span', { class: 'word-card-category' }, [CATEGORY_LABEL[word.category]]),
-    weakTag,
+  const view = wordCardView(
+    word,
     el('nav', { 'aria-label': '単語の移動' }, [stepLink('← 前', order[at - 1]), stepLink('次 →', order[at + 1])]),
-  ]);
+  );
 
   root.replaceChildren(
     backLink(),
-    el('section', { class: 'card word-card' }, [head, headline, list]),
+    view.node,
     el('div', { class: 'actions' }, [
-      weakButton(word, (saved) => (weakTag.hidden = !saved.weak)),
+      weakButton(word, (saved) => view.setWeak(Boolean(saved.weak))),
       el('a', { href: `${detailHref(word.id)}/edit`, class: 'button' }, ['編集する']),
       remove,
     ]),
@@ -188,11 +176,6 @@ function stepLink(label: string, target: Word | undefined): HTMLElement {
     location.replace(href);
   });
   return link;
-}
-
-function cardLine(line: CardLine): HTMLElement {
-  const text = el('span', { class: 'value', ...(line.german ? { lang: 'de' } : {}) }, [line.text]);
-  return el('div', { class: 'card-line' }, [text, ...(line.speech ? [playButton(line.speech, '')] : [])]);
 }
 
 /* ---------- 追加・編集 ---------- */

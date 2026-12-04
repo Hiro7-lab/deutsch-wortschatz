@@ -654,11 +654,6 @@ button.answer:disabled {
   overflow-wrap: anywhere;
 }
 
-.word-note {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
 .verdict {
   margin-top: 12px;
 }

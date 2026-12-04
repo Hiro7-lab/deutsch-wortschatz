@@ -1,6 +1,10 @@
 // 単語テストの出題と採点（画面や保存先には依存しない）。AIは使わず、単語帳の内容だけで作る
 import type { Word } from './model';
+import { emptyHistory, rotate, type History } from './rotation';
 import { fold } from './search';
+import { shuffle, type Random } from './shuffle';
+
+export { shuffle, type Random };
 
 /** choice：8択（独→日）、self：答えを見て自分で採点（独→日）、written：記述式（日→独） */
 export type Format = 'choice' | 'self' | 'written';
@@ -9,27 +13,22 @@ export const CHOICE_COUNT = 8;
 /** 8択と自己採点では、この回数続けて正解すると苦手が外れる */
 export const STREAK_TO_CLEAR = 2;
 
-export type Random = () => number;
-
-export function shuffle<T>(items: readonly T[], random: Random = Math.random): T[] {
-  const result = [...items];
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
-}
-
 export const canAsk = (word: Word) => Boolean(word.fields.headword?.trim() && word.fields.meaning?.trim());
 
-/** 出題する単語を選ぶ。苦手の単語を優先して先に出す。count が 0 なら全部 */
-export function pickQuestions(pool: readonly Word[], count: number, random: Random = Math.random): Word[] {
+/**
+ * 出題する単語を選ぶ。苦手の単語を優先して先に出し、残りは出題の記録を見て、まだ出ていない単語から選ぶ。
+ * count が 0 なら全部。history は、一巡を始め直すときに書き換える
+ */
+export function pickQuestions(pool: readonly Word[], count: number, history: History = emptyHistory(), random: Random = Math.random): Word[] {
   const usable = pool.filter(canAsk);
-  const ordered = [
-    ...shuffle(usable.filter((w) => w.weak), random),
-    ...shuffle(usable.filter((w) => !w.weak), random),
-  ];
-  return count === 0 ? ordered : ordered.slice(0, count);
+  const need = count === 0 ? usable.length : Math.min(count, usable.length);
+  const weak = usable.filter((w) => w.weak);
+  const others = usable.filter((w) => !w.weak);
+  const id = (w: Word) => w.id;
+  return [
+    ...rotate(weak, Math.min(need, weak.length), id, history, random),
+    ...rotate(others, Math.max(0, need - weak.length), id, history, random),
+  ].slice(0, need);
 }
 
 /* ---------- 苦手の記録 ---------- */

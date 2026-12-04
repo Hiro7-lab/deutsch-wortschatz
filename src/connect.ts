@@ -1,6 +1,7 @@
 // 接続問題（語の結びつき）。単語帳の欄に書かれていることだけから作り、AIは使わない
 import type { Word } from './model';
 import { CHOICE_COUNT, meaningsOverlap, shuffle, type Random } from './quiz';
+import { emptyHistory, rotate, type History } from './rotation';
 
 export type ConnectKind = 'preposition' | 'reflexive' | 'phrase';
 
@@ -213,13 +214,35 @@ export function connectQuestions(pool: readonly Word[], all: readonly Word[] = p
   ];
 }
 
-/** 苦手の単語の問題を先に出し、指定の数だけ選ぶ。count が 0 なら全部 */
-export function pickConnect(questions: readonly ConnectQuestion[], count: number, random: Random = Math.random): ConnectQuestion[] {
-  const ordered = [
-    ...shuffle(questions.filter((q) => q.word.weak), random),
-    ...shuffle(questions.filter((q) => !q.word.weak), random),
-  ];
-  return count === 0 ? ordered : ordered.slice(0, count);
+/** 出題の記録で、1つの問題を見分ける名前 */
+export const questionKey = (question: ConnectQuestion) => `${question.kind}:${question.word.id}:${question.prompt}`;
+
+/** 1つの単語に問題が偏らないように、単語ごとに1問ずつ順に取って need 問まで並べる */
+function spread(questions: readonly ConnectQuestion[], need: number, history: History, random: Random): ConnectQuestion[] {
+  if (need <= 0) return [];
+  const byWord = new Map<string, ConnectQuestion[]>();
+  for (const q of questions) byWord.set(q.word.id, [...(byWord.get(q.word.id) ?? []), q]);
+  const groups = rotate([...byWord.values()], Math.min(need, byWord.size), (g) => g[0].word.id, history, random)
+    .slice(0, need)
+    .map((group) => rotate(group, 1, questionKey, history, random));
+  const result: ConnectQuestion[] = [];
+  const rounds = Math.max(0, ...groups.map((g) => g.length));
+  for (let round = 0; round < rounds; round++) {
+    for (const group of groups) if (group[round]) result.push(group[round]);
+  }
+  return result.slice(0, need);
+}
+
+/** 苦手の単語の問題を先に出し、残りは出題の記録を見て、まだ出ていない単語から指定の数だけ選ぶ。count が 0 なら全部 */
+export function pickConnect(
+  questions: readonly ConnectQuestion[],
+  count: number,
+  history: History = emptyHistory(),
+  random: Random = Math.random,
+): ConnectQuestion[] {
+  const need = count === 0 ? questions.length : Math.min(count, questions.length);
+  const weak = spread(questions.filter((q) => q.word.weak), need, history, random);
+  return [...weak, ...spread(questions.filter((q) => !q.word.weak), need - weak.length, history, random)];
 }
 
 /** 選択肢と、その中の正解 */
