@@ -634,6 +634,12 @@ button.answer:disabled {
   opacity: 0.5;
 }
 
+/* 「わからない」は、答えの選択肢と見分けられるようにする */
+button.answer.unknown {
+  border-style: dashed;
+  text-align: center;
+}
+
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;

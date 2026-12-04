@@ -418,10 +418,14 @@ const redraw = (s: Session) => {
 
 function choiceView(s: Session): Node[] {
   const correct = s.answer;
-  const list = el(
-    'div',
-    { class: 'answers' },
-    s.choices.map((choice) => {
+  // 「わからない」は不正解として記録する。選んだ和訳がないことで区別する
+  const gaveUp = s.answered !== null && s.answered.picked === undefined;
+  const unknown = button('わからない', () => void record(s, false).then((done) => done && redraw(s)), {
+    class: `answer unknown${gaveUp ? ' wrong' : ''}`,
+  });
+  unknown.disabled = s.answered !== null && !gaveUp;
+  const list = el('div', { class: 'answers' }, [
+    ...s.choices.map((choice) => {
       let mark = '';
       let state = '';
       if (s.answered) {
@@ -436,7 +440,8 @@ function choiceView(s: Session): Node[] {
       node.disabled = s.answered !== null && state === '';
       return node;
     }),
-  );
+    unknown,
+  ]);
   const views: Node[] = [list];
   if (!s.connect && s.choices.length < 8) views.push(el('p', { class: 'muted' }, ['同じ区分に選べる単語が少ないため、選択肢が8つより少なくなっています。']));
   return views;
