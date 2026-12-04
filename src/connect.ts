@@ -28,7 +28,13 @@ export type ConnectQuestion = {
   exclude: string[];
   /** 誤りの選択肢をこの中だけから選ぶ（場所を表す前置詞の問題） */
   pool?: string[];
+  /** 前置詞のあとに来るもの（「物事」など）。問題文ではなく、選択肢に添えて出す */
+  role?: string;
 };
+
+/** 画面に出す形の答え（「von ＋ 3格（物事）」） */
+export const answerLabel = (question: ConnectQuestion, answer: string) =>
+  question.role ? `${answer}（${question.role}）` : answer;
 
 const noteLines = (word: Word) => (word.fields.note ?? '').normalize('NFC').split('\n');
 
@@ -119,7 +125,6 @@ export function prepositionQuestions(word: Word): ConnectQuestion[] {
       answers.forEach((a) => valid.add(a));
       if (seen) continue;
       if (/^[A-Za-zÄÖÜäöü]/.test(after)) after = ` ${after}`;
-      const blank = `（　？　）${role.trim() ? ` ＋ ${role.trim()}` : ''}`;
       const context = `${role}${after}`;
       for (const [pattern, combos] of ALSO_POSSIBLE) {
         if (pattern.test(context)) combos.filter((c) => !answers.includes(c)).forEach((c) => valid.add(c));
@@ -128,9 +133,10 @@ export function prepositionQuestions(word: Word): ConnectQuestion[] {
         kind: 'preposition',
         word,
         title: word.fields.headword?.trim() ?? '',
-        prompt: `${before}${blank}${after}`.trim(),
+        prompt: `${before}（　？　）${after}`.trim(),
         hint: word.fields.meaning ?? '',
         answers,
+        role: role.trim(),
         pool: placePool(context, prepositions.split(/\s*[/／]\s*/)[0], Boolean(other)),
       });
     }
@@ -232,5 +238,7 @@ export function connectChoices(
     [...new Set(candidates)].filter((c) => c && !question.answers.includes(c) && !question.exclude.includes(c)),
     random,
   ).slice(0, CHOICE_COUNT - 1);
-  return { answer, choices: shuffle([answer, ...wrong], random) };
+  // 正解だけが目立たないように、すべての選択肢に同じものを添える
+  const label = (choice: string) => answerLabel(question, choice);
+  return { answer: label(answer), choices: shuffle([answer, ...wrong], random).map(label) };
 }

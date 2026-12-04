@@ -1,5 +1,6 @@
 // 「テスト」画面：テストの種類と出題範囲を選ぶ → 1問ずつ答える → 結果
 import {
+  answerLabel,
   CONNECT_KINDS,
   connectChoices,
   connectQuestions,
@@ -350,7 +351,7 @@ function connectDetail(q: ConnectQuestion, answer: string): Node[] {
   } else {
     nodes.push(el('h2', {}, [answer]));
   }
-  if (q.answers.length > 1) nodes.push(el('p', {}, [`どちらも使います：${q.answers.join('、')}`]));
+  if (q.answers.length > 1) nodes.push(el('p', {}, [`どちらも使います：${q.answers.map((a) => answerLabel(q, a)).join('、')}`]));
   nodes.push(
     el('p', {}, [
       el('a', { href: `#/words/id/${encodeURIComponent(q.word.id)}`, lang: 'de' }, [q.word.fields.headword ?? '']),
@@ -555,7 +556,7 @@ function drawResult(s: Session): void {
       ? (word.fields.meaning ?? '')
       : q.kind === 'phrase'
         ? `${filledPhrase(q)}：${q.hint}`
-        : `${q.prompt || 'sich'} → ${q.answers.join('、')}`;
+        : `${q.prompt || 'sich'} → ${q.answers.map((a) => answerLabel(q, a)).join('、')}`;
     const row = el('div', { class: 'word-row' }, [
       el('a', { href: `#/words/id/${encodeURIComponent(word.id)}`, class: 'word-link' }, [
         el('strong', { lang: 'de' }, [word.fields.headword ?? '']),
